@@ -1,0 +1,9 @@
+﻿<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Crashlens.Core/Crashlens.Core.csproj" />
+    <Project Path="src/Crashlens/Crashlens.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Crashlens.Tests/Crashlens.Tests.csproj" />
+  </Folder>
+</Solution>

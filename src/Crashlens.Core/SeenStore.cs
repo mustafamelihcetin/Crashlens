@@ -1,0 +1,47 @@
+using System.Text.Json;
+
+namespace Crashlens.Core;
+
+/// <summary>Remembers which crashes were already shown, so each is announced once.
+/// Lives in %AppData%\Crashlens — never in the repository.</summary>
+public sealed class SeenStore
+{
+    public HashSet<string> Seen { get; set; } = [];
+    public bool FirstRunDone { get; set; }
+
+    public static string DefaultPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Crashlens", "state.json");
+
+    public static SeenStore Load(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                return JsonSerializer.Deserialize<SeenStore>(File.ReadAllText(path)) ?? new SeenStore();
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+        return new SeenStore();
+    }
+
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this));
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    /// <summary>Returns the events not seen before and marks them seen.
+    /// On the very first run everything is marked seen silently, so old history is not announced.</summary>
+    public List<CrashEvent> TakeNew(IEnumerable<CrashEvent> events)
+    {
+        var fresh = events.Where(e => !Seen.Contains(e.Key)).ToList();
+        foreach (var e in fresh) Seen.Add(e.Key);
+        if (!FirstRunDone)
+        {
+            FirstRunDone = true;
+            return [];
+        }
+        return fresh;
+    }
+}

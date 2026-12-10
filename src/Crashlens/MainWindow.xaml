@@ -1,0 +1,75 @@
+<Window x:Class="Crashlens.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Crashlens" Width="900" Height="600" MinWidth="720" MinHeight="460"
+        WindowStartupLocation="CenterScreen" Icon="Assets/crashlens.ico">
+    <Grid Margin="24,20,24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Crashlens" FontSize="26" FontWeight="SemiBold" />
+            <TextBlock x:Name="Subtitle" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,16,0,14">
+            <ItemsControl x:Name="Notes">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" FontSize="13.5" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="5*" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="6*" />
+            </Grid.ColumnDefinitions>
+
+            <ListBox x:Name="List" SelectionChanged="OnSelect" BorderThickness="0" Background="Transparent">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="2,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Ellipse Width="8" Height="8" Fill="{Binding Dot}" VerticalAlignment="Top" Margin="0,6,0,0" />
+                            <StackPanel Grid.Column="1" Margin="6,0,0,0">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding When}" Style="{StaticResource Caption}" />
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="Detail">
+                        <TextBlock x:Name="DTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DWhen" Style="{StaticResource Caption}" Margin="0,2,0,12" />
+                        <TextBlock x:Name="DMeaningLabel" Style="{StaticResource Caption}" />
+                        <TextBlock x:Name="DMeaning" TextWrapping="Wrap" Margin="0,2,0,12" />
+                        <TextBlock x:Name="DAdviceLabel" Style="{StaticResource Caption}" />
+                        <TextBlock x:Name="DAdvice" TextWrapping="Wrap" Margin="0,2,0,12" />
+                        <TextBlock x:Name="DTech" Style="{StaticResource Caption}" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" />
+                        <Button x:Name="DDump" Margin="0,12,0,0" HorizontalAlignment="Left" Click="OnOpenDump" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <DockPanel Grid.Row="3" Margin="0,14,0,0" LastChildFill="False">
+            <CheckBox x:Name="AutoStart" DockPanel.Dock="Left" Checked="OnAutostart" Unchecked="OnAutostart" />
+            <Button x:Name="Refresh" DockPanel.Dock="Right" Click="OnRefresh" Padding="14,5" />
+        </DockPanel>
+    </Grid>
+</Window>
