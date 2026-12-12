@@ -1,4 +1,4 @@
-# Draws the app icon (a lens over a jagged pulse line on a deep-blue squircle)
+﻿# Draws the app icon (a lens over a jagged pulse line on a deep-blue squircle)
 # into a multi-size .ico. Each size is drawn at 4x and downsampled. Run once; the output is committed.
 param([string]$Out = "$PSScriptRoot\..\src\Crashlens\Assets\crashlens.ico")
 
@@ -11,7 +11,7 @@ function New-Frame([int]$size) {
     $g.SmoothingMode = 'AntiAlias'
     $g.Clear([System.Drawing.Color]::Transparent)
 
-    $m = [single]($s * 0.04); $w = [single]($s - 2 * $m); $d = [single]($s * 0.45)
+    $m = [single]($s * 0.01); $w = [single]($s - 2 * $m); $d = [single]($s * 0.45)
     $sq = New-Object System.Drawing.Drawing2D.GraphicsPath
     $sq.AddArc($m, $m, $d, $d, 180, 90); $sq.AddArc($m + $w - $d, $m, $d, $d, 270, 90)
     $sq.AddArc($m + $w - $d, $m + $w - $d, $d, $d, 0, 90); $sq.AddArc($m, $m + $w - $d, $d, $d, 90, 90)
@@ -19,6 +19,7 @@ function New-Frame([int]$size) {
     $rect = New-Object System.Drawing.RectangleF 0, 0, $s, $s
     $bg = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, ([System.Drawing.Color]::FromArgb(255, 22, 42, 92)), ([System.Drawing.Color]::FromArgb(255, 8, 14, 34)), 90
     $g.FillPath($bg, $sq)
+    $g.TranslateTransform([single]($s / 2), [single]($s / 2)); $g.ScaleTransform(1.25, 1.25); $g.TranslateTransform([single](-$s / 2), [single](-$s / 2))
 
     # Lens ring
     $cx = $s * 0.44; $cy = $s * 0.44; $r = $s * 0.24
