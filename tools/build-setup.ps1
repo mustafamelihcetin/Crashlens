@@ -1,6 +1,6 @@
 # Publishes self-contained Crashlens (no .NET install needed) and builds the installer.
 # Output: artifacts\Crashlens-Setup-<version>.exe
-param([string]$Version = "1.0.0", [string]$Iscc = "")
+param([string]$Version = "1.0.1", [string]$Iscc = "")
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path "$PSScriptRoot\.."
 $pub = Join-Path $root "artifacts\publish"

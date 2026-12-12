@@ -2,7 +2,7 @@
 ; Installs just for the current user, no admin prompt.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\artifacts\publish"
@@ -26,6 +26,8 @@ SetupIconFile=..\src\Crashlens\Assets\crashlens.ico
 UninstallDisplayIcon={app}\Crashlens.exe
 UninstallDisplayName=Crashlens
 WizardStyle=modern dynamic
+WizardSmallImageFile=small-light-55.bmp,small-light-110.bmp
+WizardSmallImageFileDynamicDark=small-dark-55.bmp,small-dark-110.bmp
 DisableWelcomePage=yes
 DisableReadyPage=yes
 DisableDirPage=yes
@@ -39,6 +41,10 @@ RestartApplications=no
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[Messages]
+en.ReadyLabel2b=Click Install to continue.
+tr.ReadyLabel2b=Kurmak için Kur'a tıkla.
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
