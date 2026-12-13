@@ -30,6 +30,7 @@ WizardSmallImageFile=small-light-55.bmp,small-light-110.bmp
 WizardSmallImageFileDynamicDark=small-dark-55.bmp,small-dark-110.bmp
 DisableWelcomePage=yes
 DisableReadyPage=yes
+DisableFinishedPage=yes
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 ShowLanguageDialog=auto
@@ -43,8 +44,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [Messages]
-en.ReadyLabel2b=Click Install to continue.
-tr.ReadyLabel2b=Kurmak için Kur'a tıkla.
+en.ReadyLabel2b=Click Install. It takes a few seconds, then Crashlens opens by itself.
+tr.ReadyLabel2b=Kur'a tıkla. Birkaç saniye sürer, sonra Crashlens kendiliğinden açılır.
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -58,7 +59,7 @@ Name: "{autodesktop}\Crashlens"; Filename: "{app}\Crashlens.exe"
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Crashlens"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
-Filename: "{app}\Crashlens.exe"; Description: "{cm:LaunchProgram,Crashlens}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Crashlens.exe"; Flags: nowait skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
