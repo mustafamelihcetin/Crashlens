@@ -12,7 +12,7 @@
     <AssemblyName>Crashlens</AssemblyName>
     <Product>Crashlens</Product>
     <Description>Tells you, in plain words, why your Windows PC crashed</Description>
-    <Version>1.0.2</Version>
+    <Version>1.1.0</Version>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
