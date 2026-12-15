@@ -60,6 +60,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 
 [Run]
 Filename: "{app}\Crashlens.exe"; Flags: nowait skipifsilent
+; A silent install is an automatic update: bring the watcher back in the tray.
+Filename: "{app}\Crashlens.exe"; Parameters: "--tray"; Flags: nowait; Check: WizardSilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

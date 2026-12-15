@@ -20,6 +20,14 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Elevated helper run: copy the locked dumps and leave; no window, no single-instance check.
+        if (e.Args.Contains("--copy-dumps", StringComparer.OrdinalIgnoreCase))
+        {
+            EventSource.CopyLockedDumps();
+            Shutdown();
+            return;
+        }
+
         _mutex = new Mutex(true, MutexName, out bool first);
         if (!first)
         {
@@ -33,15 +41,16 @@ public partial class App : Application
 
         _main = new MainWindow();
         CreateTray();
+        AutoUpdate.Start();
 
         bool startHidden = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
         if (!startHidden) ShowMain();
 
         // Look for crashes since the last run; announce only the new ones.
-        Task.Run(() => EventSource.Read()).ContinueWith(t =>
+        Task.Run(() => (EventSource.Read(), EventSource.ReadChanges(), EventSource.HistoryStart())).ContinueWith(t =>
         {
-            var events = t.Result;
-            _main.Show(events);
+            var (events, changes, start) = t.Result;
+            _main.Show(events, changes, start);
             var store = SeenStore.Load(SeenStore.DefaultPath);
             var fresh = store.TakeNew(events);
             store.Save(SeenStore.DefaultPath);

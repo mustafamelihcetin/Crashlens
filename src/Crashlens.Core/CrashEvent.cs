@@ -20,7 +20,8 @@ public sealed record CrashEvent(
     uint? BugCheckCode = null,
     IReadOnlyList<string>? Parameters = null,
     string? DumpPath = null,
-    string? Detail = null)
+    string? Detail = null,
+    DumpReport? Dump = null)
 {
     /// <summary>Stable identity, so the same event is never reported twice.</summary>
     public string Key => $"{Time.ToUniversalTime():O}|{Kind}|{BugCheckCode}";

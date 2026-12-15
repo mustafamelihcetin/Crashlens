@@ -1,75 +1,172 @@
 <Window x:Class="Crashlens.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Crashlens" Width="900" Height="600" MinWidth="720" MinHeight="460"
+        Title="Crashlens" Width="1080" Height="800" MinWidth="880" MinHeight="640"
         WindowStartupLocation="CenterScreen" Icon="Assets/crashlens.ico">
-    <Grid Margin="24,20,24,20">
+    <Window.Resources>
+        <!-- Row: a quiet fill and a thin accent bar when selected, instead of a full accent block. -->
+        <Style x:Key="CrashItem" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="6">
+                            <Grid>
+                                <Border x:Name="Bar" Width="3" Height="18" CornerRadius="1.5" HorizontalAlignment="Left"
+                                        Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Hidden" />
+                                <ContentPresenter Margin="{TemplateBinding Padding}" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+        <Style x:Key="Tile" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="28,22,28,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="220" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- Header -->
         <StackPanel>
-            <TextBlock Text="Crashlens" FontSize="26" FontWeight="SemiBold" />
-            <TextBlock x:Name="Subtitle" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+            <TextBlock Text="Crashlens" FontSize="28" FontWeight="SemiBold" />
+            <TextBlock x:Name="Subtitle" Style="{StaticResource Caption}" FontSize="13" Margin="0,2,0,0" />
         </StackPanel>
 
-        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,16,0,14">
-            <ItemsControl x:Name="Notes">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" FontSize="13.5" />
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+        <!-- Verdict: the answer first, the reasons one click away. -->
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,18,0,12" Padding="0" ClipToBounds="True"
+                AutomationProperties.Name="Verdict">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="5" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border x:Name="VerdictStrip" CornerRadius="8,0,0,8" />
+                <StackPanel Grid.Column="1" Margin="18,14,18,14">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="VerdictIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20"
+                                   VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBlock x:Name="VerdictHeadline" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock TextWrapping="Wrap" FontSize="14" Margin="30,6,0,0">
+                        <Run x:Name="FirstStepLabel" FontWeight="SemiBold" />
+                        <Run x:Name="FirstStep" />
+                    </TextBlock>
+                    <Expander x:Name="Why" Margin="22,10,0,0" Padding="8,4,0,0">
+                        <ItemsControl x:Name="Notes" Margin="0,4,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <BulletDecorator Margin="0,3">
+                                        <BulletDecorator.Bullet>
+                                            <Ellipse Width="4" Height="4" Fill="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,8,10,0" VerticalAlignment="Top" />
+                                        </BulletDecorator.Bullet>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13.5" />
+                                    </BulletDecorator>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Expander>
+                </StackPanel>
+            </Grid>
         </Border>
 
-        <Grid Grid.Row="2">
+        <!-- Last 30 days at a glance, and the whole record as a weekly timeline. -->
+        <Grid Grid.Row="2" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <UniformGrid x:Name="Tiles" Columns="2" Rows="2" />
+            <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0,0,0,8">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+                        <TextBlock x:Name="TimelineLabel" Style="{StaticResource Label}" />
+                        <StackPanel x:Name="Legend" Orientation="Horizontal" DockPanel.Dock="Right" />
+                    </DockPanel>
+                    <Canvas x:Name="Timeline" Height="96" Margin="0,6,0,0" SizeChanged="OnTimelineSize" ClipToBounds="False" />
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- Events and the selected one in detail. -->
+        <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="5*" />
-                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="16" />
                 <ColumnDefinition Width="6*" />
             </Grid.ColumnDefinitions>
 
-            <ListBox x:Name="List" SelectionChanged="OnSelect" BorderThickness="0" Background="Transparent">
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <Grid Margin="2,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="12" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Ellipse Width="8" Height="8" Fill="{Binding Dot}" VerticalAlignment="Top" Margin="0,6,0,0" />
-                            <StackPanel Grid.Column="1" Margin="6,0,0,0">
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                <TextBlock Text="{Binding When}" Style="{StaticResource Caption}" />
-                            </StackPanel>
-                        </Grid>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+            <Border Style="{StaticResource Card}" Padding="6">
+                <ListBox x:Name="List" SelectionChanged="OnSelect" BorderThickness="0" Background="Transparent"
+                         ItemContainerStyle="{StaticResource CrashItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="6,0,0,0" AutomationProperties.Name="{Binding Spoken}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="28" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Glyph}" Foreground="{Binding Tint}" FontSize="16" VerticalAlignment="Top" Margin="0,2,0,0"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding When}" Style="{StaticResource Caption}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
 
-            <Border Grid.Column="2" Style="{StaticResource Card}">
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="20,16">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel x:Name="Detail">
-                        <TextBlock x:Name="DTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock x:Name="DWhen" Style="{StaticResource Caption}" Margin="0,2,0,12" />
-                        <TextBlock x:Name="DMeaningLabel" Style="{StaticResource Caption}" />
-                        <TextBlock x:Name="DMeaning" TextWrapping="Wrap" Margin="0,2,0,12" />
-                        <TextBlock x:Name="DAdviceLabel" Style="{StaticResource Caption}" />
-                        <TextBlock x:Name="DAdvice" TextWrapping="Wrap" Margin="0,2,0,12" />
-                        <TextBlock x:Name="DTech" Style="{StaticResource Caption}" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" />
-                        <Button x:Name="DDump" Margin="0,12,0,0" HorizontalAlignment="Left" Click="OnOpenDump" />
+                    <StackPanel x:Name="Detail" Margin="0,0,8,0">
+                        <TextBlock x:Name="DTitle" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DWhen" Style="{StaticResource Caption}" FontSize="13" Margin="0,2,0,16" />
+                        <TextBlock x:Name="DCauseLabel" Style="{StaticResource Label}" />
+                        <TextBlock x:Name="DCause" TextWrapping="Wrap" Margin="0,0,0,16" />
+                        <TextBlock x:Name="DMeaningLabel" Style="{StaticResource Label}" />
+                        <TextBlock x:Name="DMeaning" TextWrapping="Wrap" Margin="0,0,0,16" />
+                        <TextBlock x:Name="DAdviceLabel" Style="{StaticResource Label}" />
+                        <TextBlock x:Name="DAdvice" TextWrapping="Wrap" Margin="0,0,0,16" />
+                        <TextBlock x:Name="DTechLabel" Style="{StaticResource Label}" />
+                        <TextBox x:Name="DTech" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                                 TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" BorderThickness="0" />
+                        <Button x:Name="DDump" Margin="0,14,0,0" HorizontalAlignment="Left" Click="OnOpenDump" Padding="14,6" />
                     </StackPanel>
                 </ScrollViewer>
             </Border>
         </Grid>
 
-        <DockPanel Grid.Row="3" Margin="0,14,0,0" LastChildFill="False">
-            <CheckBox x:Name="AutoStart" DockPanel.Dock="Left" Checked="OnAutostart" Unchecked="OnAutostart" />
-            <Button x:Name="Refresh" DockPanel.Dock="Right" Click="OnRefresh" Padding="14,5" />
+        <DockPanel Grid.Row="4" Margin="0,16,0,0" LastChildFill="False">
+            <CheckBox x:Name="AutoStart" DockPanel.Dock="Left" Checked="OnAutostart" Unchecked="OnAutostart" VerticalAlignment="Center" />
+            <Button x:Name="Refresh" DockPanel.Dock="Right" Click="OnRefresh" Padding="16,6" />
+            <Button x:Name="Unlock" DockPanel.Dock="Right" Click="OnUnlock" Padding="16,6" Margin="0,0,8,0" Visibility="Collapsed" />
         </DockPanel>
     </Grid>
 </Window>

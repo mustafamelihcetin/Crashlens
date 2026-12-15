@@ -3,16 +3,16 @@ using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Windows;
 
 namespace Crashlens;
 
 /// <summary>
-/// Automatic updates from GitHub Releases (free, no server of our own). At most once every 20 hours, after the first
-/// window opens, it quietly asks GitHub for the latest release; if there is a newer one it downloads the installer
-/// from this repository only, and installs it silently when Crashlens closes, so nothing is ever interrupted.
+/// Automatic updates from GitHub Releases (free, no server of our own). At most once every 20 hours, at startup and every
+/// few hours while running, it quietly asks GitHub for the latest release; if there is a newer one it downloads the installer
+/// from this repository only, and installs it silently: at once if Crashlens is only watching from the tray
+/// (the installer starts it again in the tray), otherwise when the window is closed or Crashlens quits.
 /// Nothing about the user is sent; the request carries only "Crashlens/version". Turn off with "off" in updates.txt.
 /// </summary>
 static class AutoUpdate
@@ -24,20 +24,33 @@ static class AutoUpdate
     static string PrefFile => Path.Combine(Folder, "updates.txt");
     static Version Current => Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0);
 
-    [ModuleInitializer]
-    internal static void Hook() =>
-        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((_, _) => Start()));
-
     static bool _started;
-    static void Start()
+
+    /// <summary>Called at startup, also when Crashlens starts hidden in the tray with Windows.</summary>
+    internal static void Start()
     {
         if (_started) return;
         _started = true;
         // Only an installed copy updates itself; a build run from the source tree never does.
         if (Environment.ProcessPath is not { } exe || !exe.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "\\Programs\\", StringComparison.OrdinalIgnoreCase)) return;
         Application.Current.Exit += (_, _) => InstallPending();
-        _ = Task.Run(CheckAndDownload);
+        // Crashlens runs for days in the tray: ask again every few hours (the 20-hour limit still applies).
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(4) };
+        timer.Tick += (_, _) => _ = RunCheck();
+        timer.Start();
+        foreach (Window w in Application.Current.Windows)
+            w.IsVisibleChanged += (_, _) => { if (!AnyWindowVisible()) InstallPending(); };
+        _ = RunCheck();
     }
+
+    static async Task RunCheck()
+    {
+        await Task.Run(CheckAndDownload);
+        // Nobody is looking at a window: install now instead of waiting for a quit that may never come.
+        if (_pending is not null && !AnyWindowVisible()) InstallPending();
+    }
+
+    static bool AnyWindowVisible() => Application.Current.Windows.Cast<Window>().Any(w => w.IsVisible);
 
     static async Task CheckAndDownload()
     {
@@ -48,11 +61,13 @@ static class AutoUpdate
             if (pref.Length > 0 && pref[0].Trim() == "off") return;
             if (pref.Length > 1 && DateTime.TryParse(pref[1], null, System.Globalization.DateTimeStyles.RoundtripKind, out var last)
                 && DateTime.UtcNow - last < TimeSpan.FromHours(20)) return;
-            File.WriteAllText(PrefFile, "on|" + DateTime.UtcNow.ToString("O"));
+            if (_pending is not null) return;
 
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
             http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Crashlens", Current.ToString(3)));
             using var doc = JsonDocument.Parse(await http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases/latest"));
+            // Remember the check only once GitHub answered, so an offline start tries again soon.
+            File.WriteAllText(PrefFile, "on|" + DateTime.UtcNow.ToString("O"));
             var tag = doc.RootElement.GetProperty("tag_name").GetString()?.TrimStart('v', 'V') ?? "";
             if (!Version.TryParse(tag.Contains('.') ? tag : tag + ".0", out var latest)) return;
             var cur = new Version(Current.Major, Current.Minor, Math.Max(0, Current.Build));
@@ -82,9 +97,11 @@ static class AutoUpdate
     static void InstallPending()
     {
         if (_pending is null || !File.Exists(_pending)) return;
+        var file = _pending;
+        _pending = null; // start the installer once
         try
         {
-            Process.Start(new ProcessStartInfo(_pending, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(file, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART") { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException) { }
     }

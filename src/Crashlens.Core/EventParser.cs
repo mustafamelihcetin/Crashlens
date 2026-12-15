@@ -67,6 +67,56 @@ public static partial class EventParser
         return null;
     }
 
+    public const string ServiceManagerProvider = "Service Control Manager";
+    public const string WindowsUpdateProvider = "Microsoft-Windows-WindowsUpdateClient";
+
+    /// <summary>The event ids of system changes: 7045 (service installed), 19 (update installed).</summary>
+    public static readonly int[] ChangeEventIds = [7045, 19];
+
+    /// <summary>Routine updates that change no driver or kernel code: Store apps, Defender, MSRT, security platform.</summary>
+    [GeneratedRegex(@"^[0-9A-Z]{12}-|KB2267602|KB4052623|KB890830|KB5007651")]
+    private static partial Regex RoutineUpdateRegex();
+
+    /// <summary>A new kernel driver or a meaningful Windows update; null for anything else.</summary>
+    public static ChangeEvent? ParseChange(string xml)
+    {
+        var doc = XDocument.Parse(xml);
+        var sys = doc.Root?.Element(Ns + "System");
+        if (sys is null) return null;
+        string provider = sys.Element(Ns + "Provider")?.Attribute("Name")?.Value ?? "";
+        int id = int.TryParse(sys.Element(Ns + "EventID")?.Value, out var i) ? i : 0;
+        var timeText = sys.Element(Ns + "TimeCreated")?.Attribute("SystemTime")?.Value;
+        if (timeText is null || !DateTime.TryParse(timeText, CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var utc))
+            return null;
+        var time = DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
+        var data = doc.Root!.Element(Ns + "EventData")?.Elements(Ns + "Data").ToList() ?? [];
+        string? Named(string name) => data.FirstOrDefault(d => (string?)d.Attribute("Name") == name)?.Value;
+
+        if (provider == ServiceManagerProvider && id == 7045)
+        {
+            // The service type text is localized; a kernel driver is recognized by its .sys image instead.
+            var image = Named("ImagePath")?.Trim().Trim('"') ?? "";
+            if (!image.EndsWith(".sys", StringComparison.OrdinalIgnoreCase)) return null;
+            return new ChangeEvent(time, ChangeKind.Driver, Path.GetFileName(image));
+        }
+        if (provider == WindowsUpdateProvider && id == 19)
+        {
+            var title = Named("updateTitle")?.Trim();
+            if (string.IsNullOrEmpty(title) || RoutineUpdateRegex().IsMatch(title)) return null;
+            return new ChangeEvent(time, ChangeKind.Update, title);
+        }
+        return null;
+    }
+
+    /// <summary>Some drivers re-install themselves at every boot; only the first install is a change.</summary>
+    public static List<ChangeEvent> FirstInstalls(IEnumerable<ChangeEvent> changes) =>
+        changes.OrderBy(c => c.Time)
+               .GroupBy(c => (c.Kind, Name: c.Name.ToLowerInvariant()))
+               .Select(g => g.First())
+               .OrderBy(c => c.Time)
+               .ToList();
+
     /// <summary>Parses "0x0000000a (0x1, 0x2, 0x0, 0xfffff806)" into a code and its four parameters.</summary>
     public static (uint? Code, IReadOnlyList<string> Parameters) ParseBugCheckText(string text)
     {
