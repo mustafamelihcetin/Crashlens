@@ -14,6 +14,7 @@ public partial class App : Application
     private EventWaitHandle? _activate;
     private Forms.NotifyIcon? _tray;
     private MainWindow? _main;
+    private TrayMenu? _menu;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -62,18 +63,23 @@ public partial class App : Application
     private void CreateTray()
     {
         var stream = GetResourceStream(new Uri("pack://application:,,,/Assets/crashlens.ico")).Stream;
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        menu.Items.Add(Loc.T("Open Crashlens", "Crashlens'i aç"), null, (_, _) => ShowMain());
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(Loc.T("Quit", "Çık"), null, (_, _) => Quit());
         _tray = new Forms.NotifyIcon
         {
             Icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize),
             Text = "Crashlens",
-            ContextMenuStrip = menu,
             Visible = true,
         };
-        _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowMain(); };
+        _tray.MouseUp += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left) ShowMain();
+            else if (e.Button == Forms.MouseButtons.Right) TrayMenu.Open(ref _menu, new TrayMenu("Crashlens", "pack://application:,,,/Assets/crashlens.ico",
+                Loc.T("Watching for crashes", "Çökmeleri izliyor"),
+                [
+                    new("\uE8A7", Loc.T("Open Crashlens", "Crashlens'i aç"), ShowMain),
+                    null,
+                    new("\uE8BB", Loc.T("Quit Crashlens", "Crashlens'ten çık"), Quit),
+                ]));
+        };
         _tray.BalloonTipClicked += (_, _) => ShowMain();
     }
 
