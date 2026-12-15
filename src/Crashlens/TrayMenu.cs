@@ -31,16 +31,16 @@ sealed class TrayMenu : Window
         Closing += (_, _) => _closing = true;
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
 
-        var stack = new StackPanel { MinWidth = 200, Margin = new Thickness(6) };
+        var stack = new StackPanel { MinWidth = 200, Margin = new Thickness(4) };
 
-        var head = new DockPanel { Margin = new Thickness(12, 10, 12, 10) };
+        var head = new DockPanel { Margin = new Thickness(10, 8, 12, 8) };
         // The sharpest frame of the .ico, not the first (16 px) one.
         var frames = BitmapDecoder.Create(new Uri(icon), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames;
-        var logo = new Image { Source = frames.OrderByDescending(f => f.PixelWidth).First(), Width = 28, Height = 28 };
+        var logo = new Image { Source = frames.OrderByDescending(f => f.PixelWidth).First(), Width = 24, Height = 24 };
         RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
         head.Children.Add(logo);
-        var names = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        names.Children.Add(Text(name, 14, FontWeights.SemiBold, "TextFillColorPrimaryBrush"));
+        var names = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        names.Children.Add(Text(name, 13, FontWeights.SemiBold, "TextFillColorPrimaryBrush"));
         if (state.Length > 0) names.Children.Add(Text(state, 12, FontWeights.Normal, "TextFillColorSecondaryBrush"));
         head.Children.Add(names);
         stack.Children.Add(head);
@@ -87,7 +87,7 @@ sealed class TrayMenu : Window
 
     static Border Divider()
     {
-        var b = new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4) };
+        var b = new Border { Height = 1, Margin = new Thickness(4, 3, 4, 3) };
         b.SetResourceReference(Border.BackgroundProperty, "DividerStrokeColorDefaultBrush");
         return b;
     }
@@ -95,14 +95,14 @@ sealed class TrayMenu : Window
     Button Item(Entry e)
     {
         var d = new DockPanel();
-        var icon = new TextBlock { Text = e.Glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, Width = 28, VerticalAlignment = VerticalAlignment.Center };
+        var icon = new TextBlock { Text = e.Glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, Width = 26, VerticalAlignment = VerticalAlignment.Center };
         icon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         d.Children.Add(icon);
-        d.Children.Add(Text(e.Label, 14, FontWeights.Normal, "TextFillColorPrimaryBrush"));
+        d.Children.Add(Text(e.Label, 13, FontWeights.Normal, "TextFillColorPrimaryBrush"));
         var b = new Button
         {
-            Content = d, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 9, 12, 9),
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Margin = new Thickness(0, 1, 0, 1),
+            Content = d, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 14, 7),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Margin = new Thickness(0),
             IsEnabled = e.Enabled, Opacity = e.Enabled ? 1 : 0.45,
         };
         System.Windows.Automation.AutomationProperties.SetName(b, e.Label);
