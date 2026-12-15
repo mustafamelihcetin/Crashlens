@@ -39,7 +39,7 @@ sealed class TrayMenu : Window
         var logo = new Image { Source = frames.OrderByDescending(f => f.PixelWidth).First(), Width = 24, Height = 24 };
         RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
         head.Children.Add(logo);
-        var names = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var names = new StackPanel { Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         names.Children.Add(Text(name, 13, FontWeights.SemiBold, "TextFillColorPrimaryBrush"));
         if (state.Length > 0) names.Children.Add(Text(state, 12, FontWeights.Normal, "TextFillColorSecondaryBrush"));
         head.Children.Add(names);
@@ -95,7 +95,7 @@ sealed class TrayMenu : Window
     Button Item(Entry e)
     {
         var d = new DockPanel();
-        var icon = new TextBlock { Text = e.Glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, Width = 26, VerticalAlignment = VerticalAlignment.Center };
+        var icon = new TextBlock { Text = e.Glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, Width = 30, VerticalAlignment = VerticalAlignment.Center };
         icon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         d.Children.Add(icon);
         d.Children.Add(Text(e.Label, 13, FontWeights.Normal, "TextFillColorPrimaryBrush"));
