@@ -11,8 +11,32 @@ public static partial class EventParser
     public const string KernelPowerProvider = "Microsoft-Windows-Kernel-Power";
     public const string WheaProvider = "Microsoft-Windows-WHEA-Logger";
 
-    /// <summary>The event ids worth reading: 1001 (bug check), 41 (kernel power), WHEA 17/18/19/20/47.</summary>
-    public static readonly int[] EventIds = [1001, 41, 17, 18, 19, 20, 47];
+    public const string DisplayProvider = "Display";
+    public const string DiskProvider = "disk";
+    public const string NtfsProvider = "Microsoft-Windows-Ntfs";
+    public const string NvmeProvider = "stornvme";
+    public const string EventLogProvider = "EventLog";
+    public const string MemoryTestProvider = "Microsoft-Windows-MemoryDiagnostics-Results";
+
+    /// <summary>
+    /// What is worth reading, per provider: bug checks (1001), kernel power (41), unexpected shutdown (6008),
+    /// WHEA hardware errors, graphics resets (4101), and disk trouble (bad block 7, paging error 51,
+    /// retried I/O 153, NTFS damage 55, NVMe controller error 11).
+    /// </summary>
+    public static readonly (string Provider, int[] Ids)[] Sources =
+    [
+        (BugCheckProvider, [1001]),
+        (KernelPowerProvider, [41]),
+        (EventLogProvider, [6008]),
+        (WheaProvider, [17, 18, 19, 20, 47]),
+        (DisplayProvider, [4101]),
+        (DiskProvider, [7, 51, 153]),
+        (NtfsProvider, [55]),
+        (NvmeProvider, [11]),
+    ];
+
+    /// <summary>Windows Memory Diagnostic: 1101/1201 found no errors, 1102/1202 found errors.</summary>
+    public static readonly (string Provider, int[] Ids)[] MemoryTestSources = [(MemoryTestProvider, [1101, 1102, 1201, 1202])];
 
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/win/2004/08/events/event";
 
@@ -61,17 +85,90 @@ public static partial class EventParser
         if (provider == WheaProvider)
         {
             var detail = Named("ErrorSource") ?? Named("ErrorType") ?? Named("Component");
-            return new CrashEvent(time, CrashKind.HardwareError, Detail: detail);
+            return new CrashEvent(time, CrashKind.HardwareError, Detail: detail, Whea: ParseWhea(id, Named));
+        }
+
+        if (provider == EventLogProvider && id == 6008)
+            return new CrashEvent(time, CrashKind.SuddenReset, Detail: UnexpectedShutdown);
+
+        if (provider == DisplayProvider && id == 4101)
+            return new CrashEvent(time, CrashKind.GpuReset, Detail: NullIfEmpty(data.ElementAtOrDefault(0)?.Value));
+
+        if ((provider == DiskProvider && id is 7 or 51 or 153) || (provider == NtfsProvider && id == 55) || (provider == NvmeProvider && id == 11))
+        {
+            string what = id switch
+            {
+                7 => Loc.T("bad block", "bozuk blok"), 51 => Loc.T("paging error", "sayfalama hatası"),
+                153 => Loc.T("I/O retried", "G/Ç yeniden denendi"), 55 => Loc.T("file system damage", "dosya sistemi hasarı"),
+                _ => Loc.T("controller error", "denetleyici hatası"),
+            };
+            string device = NullIfEmpty(Named("DriveName") ?? data.ElementAtOrDefault(0)?.Value) ?? provider;
+            return new CrashEvent(time, CrashKind.DiskError, Detail: $"{device} · {what} ({provider} {id})");
         }
 
         return null;
     }
 
+    /// <summary>Detail of a reset known only from event 6008; dropped when a richer record of the same stop exists.</summary>
+    public const string UnexpectedShutdown = "EventLog 6008";
+
+    /// <summary>
+    /// Which part a WHEA record names: 17 is a corrected PCIe error, 19 a corrected machine check (CPU),
+    /// 47 a corrected memory error, 18 a fatal machine check, 20 a fatal error of another source.
+    /// The CPU core is the APIC id; a PCIe device is named by its hardware id or bus address.
+    /// </summary>
+    private static WheaInfo ParseWhea(int id, Func<string, string?> named)
+    {
+        int? core = int.TryParse(named("ApicId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var a) ? a : null;
+        string? device = NullIfEmpty(named("PrimaryDeviceName"));
+        if (device is null && named("Bus") is { } bus)
+        {
+            string vendor = VendorName(named("VendorID"));
+            device = $"PCIe {bus}:{named("Device")}.{named("Function")}" + (vendor.Length > 0 ? $" ({vendor})" : "");
+        }
+        return id switch
+        {
+            17 => new WheaInfo(HardwarePart.Pcie, false, Device: device),
+            19 => new WheaInfo(HardwarePart.Cpu, false, core),
+            47 => new WheaInfo(HardwarePart.Memory, false),
+            18 => new WheaInfo(core is null ? HardwarePart.Unknown : HardwarePart.Cpu, true, core),
+            _ => new WheaInfo(device is null ? HardwarePart.Unknown : HardwarePart.Pcie, true, core, device),
+        };
+    }
+
+    /// <summary>The makers whose PCIe vendor ids people meet most; empty when unknown.</summary>
+    public static string VendorName(string? id)
+    {
+        uint v = ParseUInt(id);
+        return v switch
+        {
+            0x10DE => "NVIDIA", 0x1002 => "AMD", 0x1022 => "AMD", 0x8086 => "Intel", 0x144D => "Samsung",
+            0x15B7 => "WD / SanDisk", 0x1987 => "Phison", 0x10EC => "Realtek", 0x1B21 => "ASMedia",
+            0x126F => "Silicon Motion", 0x1C5C => "SK hynix", 0x1E0F => "Kioxia", 0x2646 => "Kingston", 0x1CC1 => "ADATA",
+            0x14E4 => "Broadcom", 0x168C => "Qualcomm Atheros", 0x17CB => "Qualcomm", 0x1179 => "Toshiba", 0xC0A9 => "Crucial / Micron",
+            _ => v == 0 ? "" : $"0x{v:X4}",
+        };
+    }
+
+    /// <summary>A Windows Memory Diagnostic result, or null for any other event.</summary>
+    public static MemoryTest? ParseMemoryTest(string xml)
+    {
+        var doc = XDocument.Parse(xml);
+        var sys = doc.Root?.Element(Ns + "System");
+        if (sys is null || sys.Element(Ns + "Provider")?.Attribute("Name")?.Value != MemoryTestProvider) return null;
+        int id = int.TryParse(sys.Element(Ns + "EventID")?.Value, out var i) ? i : 0;
+        var timeText = sys.Element(Ns + "TimeCreated")?.Attribute("SystemTime")?.Value;
+        if (id is not (1101 or 1102 or 1201 or 1202) || timeText is null || !DateTime.TryParse(timeText, CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var utc))
+            return null;
+        return new MemoryTest(DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime(), id is 1101 or 1201);
+    }
+
     public const string ServiceManagerProvider = "Service Control Manager";
     public const string WindowsUpdateProvider = "Microsoft-Windows-WindowsUpdateClient";
 
-    /// <summary>The event ids of system changes: 7045 (service installed), 19 (update installed).</summary>
-    public static readonly int[] ChangeEventIds = [7045, 19];
+    /// <summary>System changes: 7045 (service installed), 19 (update installed).</summary>
+    public static readonly (string Provider, int[] Ids)[] ChangeSources = [(ServiceManagerProvider, [7045]), (WindowsUpdateProvider, [19])];
 
     /// <summary>Routine updates that change no driver or kernel code: Store apps, Defender, MSRT, security platform.</summary>
     [GeneratedRegex(@"^[0-9A-Z]{12}-|KB2267602|KB4052623|KB890830|KB5007651")]
@@ -149,8 +246,35 @@ public static partial class EventParser
         // A sudden reset logged around a blue screen is the same incident.
         result.RemoveAll(e => e.Kind == CrashKind.SuddenReset && result.Any(r =>
             r.Kind == CrashKind.BlueScreen && Math.Abs((e.Time - r.Time).TotalMinutes) < 10));
+        // Event 6008 is written at the next boot, next to kernel-power 41 or the bug check: keep it only when it stands alone.
+        result.RemoveAll(e => e.Detail == UnexpectedShutdown && result.Any(r =>
+            r != e && r.Kind is CrashKind.BlueScreen or CrashKind.SuddenReset or CrashKind.PowerButton &&
+            r.Detail != UnexpectedShutdown && Math.Abs((e.Time - r.Time).TotalMinutes) < 10));
+        // A failing or unplugged disk logs the same error dozens of times a second: one burst is one event.
+        var disk = result.Where(e => e.Kind == CrashKind.DiskError).OrderBy(e => e.Time).ToList();
+        result.RemoveAll(e => e.Kind == CrashKind.DiskError);
+        foreach (var g in disk.GroupBy(e => e.Detail))
+        {
+            CrashEvent? head = null;
+            int n = 0;
+            foreach (var e in g)
+            {
+                if (head is not null && (e.Time - head.Time).TotalMinutes < 30) { n++; continue; }
+                if (head is not null) result.Add(Burst(head, n));
+                head = e;
+                n = 1;
+            }
+            if (head is not null) result.Add(Burst(head, n));
+        }
+        result = result.OrderBy(e => e.Time).ToList();
+        // A graphics reset is logged twice (event 4101 and a live dump): count it once.
+        var gpu = result.Where(e => e.Kind == CrashKind.GpuReset).ToList();
+        for (int i = 1; i < gpu.Count; i++)
+            if ((gpu[i].Time - gpu[i - 1].Time).TotalMinutes < 2) result.Remove(gpu[i]);
         return result;
     }
+
+    private static CrashEvent Burst(CrashEvent first, int count) => count > 1 ? first with { Detail = $"{first.Detail} ×{count}" } : first;
 
     private static uint ParseUInt(string? s)
     {

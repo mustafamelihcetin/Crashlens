@@ -49,15 +49,43 @@ public static class EventSource
     public static List<CrashEvent> Read(int days = Days)
     {
         var found = new List<CrashEvent>();
-        foreach (var xml in Query(EventParser.EventIds, days))
+        foreach (var xml in Query(EventParser.Sources, days))
             try { if (EventParser.Parse(xml) is { } e) found.Add(e); } catch (System.Xml.XmlException) { }
+        found.AddRange(LiveGraphicsReports(days));
         return AttachDumps(EventParser.Merge(found), days);
+    }
+
+    public static List<MemoryTest> ReadMemoryTests(int days = Days)
+    {
+        var found = new List<MemoryTest>();
+        foreach (var xml in Query(EventParser.MemoryTestSources, days))
+            try { if (EventParser.ParseMemoryTest(xml) is { } t) found.Add(t); } catch (System.Xml.XmlException) { }
+        return found;
+    }
+
+    /// <summary>
+    /// Graphics hangs Windows recovered from without a blue screen leave a live kernel dump in
+    /// LiveKernelReports\WATCHDOG. Only the file's name and time are used; the folder is often locked, then nothing is found.
+    /// </summary>
+    private static IEnumerable<CrashEvent> LiveGraphicsReports(int days)
+    {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "LiveKernelReports", "WATCHDOG");
+        var since = DateTime.Now.AddDays(-days);
+        string[] files;
+        try { files = Directory.Exists(folder) ? Directory.GetFiles(folder, "*.dmp") : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { yield break; }
+        foreach (var f in files)
+        {
+            DateTime t;
+            try { t = File.GetLastWriteTime(f); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            if (t >= since) yield return new CrashEvent(t, CrashKind.GpuReset, Detail: Path.GetFileName(f));
+        }
     }
 
     public static List<ChangeEvent> ReadChanges(int days = Days)
     {
         var found = new List<ChangeEvent>();
-        foreach (var xml in Query(EventParser.ChangeEventIds, days))
+        foreach (var xml in Query(EventParser.ChangeSources, days))
             try { if (EventParser.ParseChange(xml) is { } c) found.Add(c); } catch (System.Xml.XmlException) { }
         return EventParser.FirstInstalls(found);
     }
@@ -129,11 +157,18 @@ public static class EventSource
         return found;
     }
 
-    private static List<string> Query(int[] eventIds, int days)
+    /// <summary>The XPath filter for these providers and event ids within the last <paramref name="days"/>.</summary>
+    public static string Filter((string Provider, int[] Ids)[] sources, int? days)
     {
-        long ms = (long)TimeSpan.FromDays(days).TotalMilliseconds;
-        string ids = string.Join(" or ", eventIds.Select(i => $"EventID={i}"));
-        string xpath = $"*[System[({ids}) and TimeCreated[timediff(@SystemTime) <= {ms}]]]";
+        string which = string.Join(" or ", sources.Select(s =>
+            $"(Provider[@Name='{s.Provider}'] and ({string.Join(" or ", s.Ids.Select(i => $"EventID={i}"))}))"));
+        string time = days is { } d ? $" and TimeCreated[timediff(@SystemTime) <= {(long)TimeSpan.FromDays(d).TotalMilliseconds}]" : "";
+        return $"*[System[({which}){time}]]";
+    }
+
+    private static List<string> Query((string Provider, int[] Ids)[] sources, int days)
+    {
+        string xpath = Filter(sources, days);
 
         var found = new List<string>();
         try
@@ -142,8 +177,28 @@ public static class EventSource
             for (var rec = reader.ReadEvent(); rec is not null; rec = reader.ReadEvent())
                 using (rec) found.Add(rec.ToXml());
         }
-        catch (EventLogException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (EventLogException e) { Log.Write("System log query failed: " + e.Message); }
+        catch (UnauthorizedAccessException e) { Log.Write("System log not readable: " + e.Message); }
         return found;
+    }
+
+    /// <summary>
+    /// Tells when a new crash-related record is written while Crashlens runs: hardware errors, graphics resets
+    /// and disk errors do not restart the PC, so they would otherwise wait for the next start.
+    /// </summary>
+    public static EventLogWatcher? Watch(Action changed)
+    {
+        try
+        {
+            var w = new EventLogWatcher(new EventLogQuery("System", PathType.LogName, Filter(EventParser.Sources, null)));
+            w.EventRecordWritten += (_, e) => { e.EventRecord?.Dispose(); changed(); };
+            w.Enabled = true;
+            return w;
+        }
+        catch (Exception e) when (e is EventLogException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Log.Write("Live watch unavailable: " + e.Message);
+            return null;
+        }
     }
 }
