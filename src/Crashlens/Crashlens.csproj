@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- The Windows 10 SDK projection is only for the Store copy: package identity and its startup task. -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
@@ -12,7 +13,7 @@
     <AssemblyName>Crashlens</AssemblyName>
     <Product>Crashlens</Product>
     <Description>Tells you, in plain words, why your Windows PC crashed</Description>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
@@ -32,6 +33,7 @@
 
   <ItemGroup>
     <PackageReference Include="System.Diagnostics.EventLog" Version="11.0.1" />
+    <PackageReference Include="System.Management" Version="11.0.1" />
   </ItemGroup>
 
 </Project>
