@@ -300,12 +300,12 @@
 
         <!-- Title bar: drag anywhere; the system buttons sit on the right. -->
         <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
-            <Image Source="Assets/crashlens.png" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
-            <TextBlock Text="Crashlens" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
+            <Image Source="Assets/crashlens.png" Width="16" Height="16" RenderOptions.BitmapScalingMode="Fant" SnapsToDevicePixels="True" VerticalAlignment="Center" />
+            <TextBlock Text="Crashlens" FontSize="12" Margin="10,0,0,1" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
         </StackPanel>
         <StackPanel x:Name="TitleRight" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,150,0" VerticalAlignment="Center">
-            <TextBlock x:Name="LastRead" FontSize="12" Style="{StaticResource Figure}" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-            <Button x:Name="RefreshButton" Style="{StaticResource Quiet}" Click="OnRefresh" Padding="8,6" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+            <TextBlock x:Name="LastRead" FontSize="12" FontWeight="Normal" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" Margin="0,0,2,0" />
+            <Button x:Name="RefreshButton" Style="{StaticResource Quiet}" Click="OnRefresh" Padding="9,7" Margin="0,0,12,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                     WindowChrome.IsHitTestVisibleInChrome="True">
                 <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="13" />
             </Button>

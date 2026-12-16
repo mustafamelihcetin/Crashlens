@@ -220,7 +220,7 @@ public partial class MainWindow : Window
         ShowChanges(snap.Changes, shift);
         BuildNav();
 
-        LastRead.Text = _demo ? Loc.T("example data", "örnek veri") : Loc.T($"read {DateTime.Now:HH:mm}", $"okundu {DateTime.Now:HH:mm}");
+        LastRead.Text = _demo ? Loc.T("example data", "örnek veri") : Loc.T($"Updated {DateTime.Now:HH:mm}", $"Güncellendi {DateTime.Now:HH:mm}");
         DemoBanner.Visibility = _demo ? Visibility.Visible : Visibility.Collapsed;
         HeatNote.Text = Loc.T($"Windows keeps records back to {snap.HistoryStart:d MMMM yyyy}. Each square is a day; the darker, the more stops.",
                               $"Windows'un kayıtları {snap.HistoryStart:d MMMM yyyy} tarihine kadar gidiyor. Her kare bir gün; koyulaştıkça kapanma artar.");
