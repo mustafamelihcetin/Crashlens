@@ -15,6 +15,9 @@ public sealed class SeenStore
     /// <summary>Show codes, drivers and the reasoning up front (the "Technical" switch).</summary>
     public bool Technical { get; set; }
 
+    /// <summary>Show a notification after a new crash (Settings). On by default.</summary>
+    public bool Notifications { get; set; } = true;
+
     /// <summary>Fixes the user said they tried, newest last.</summary>
     public List<Attempt> Attempts { get; set; } = [];
 

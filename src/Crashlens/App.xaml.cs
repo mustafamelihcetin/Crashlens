@@ -133,7 +133,7 @@ public partial class App : Application
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { Log.Write("State not saved: " + ex.Message); }
         // Stops and graphics resets are worth a notification; corrected errors and disk warnings wait in the window.
         var worth = fresh.Where(f => f.IsStop || f.Kind == CrashKind.GpuReset).ToList();
-        if (worth.Count > 0) Announce(worth);
+        if (worth.Count > 0 && store.Notifications) Announce(worth);
     }
 
     private void Announce(List<CrashEvent> fresh)
