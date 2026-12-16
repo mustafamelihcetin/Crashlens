@@ -1,8 +1,8 @@
 # Builds the Microsoft Store package (MSIX) for upload to Partner Center. The Store signs it.
-# IdentityName must match Partner Center › Crashlens – Crash Analyzer › Product identity once the name is reserved.
+# IdentityName must match Partner Center › Crashlens – Blue Screen & Crash Analyzer › Product identity once the name is reserved.
 # Needs makeappx.exe: Windows SDK, or the Microsoft.Windows.SDK.BuildTools NuGet package (pass -MakeAppx).
 # Output: artifacts\Crashlens-<version>.msix
-param([string]$IdentityName = "Malthen.CrashlensCrashAnalyzer", [string]$MakeAppx = "")
+param([string]$IdentityName = "Malthen.CrashlensBlueScreenCrashAnalyzer", [string]$MakeAppx = "")
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path "$PSScriptRoot\.."
 $Version = ([xml](Get-Content "$root\src\Crashlens\Crashlens.csproj")).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
