@@ -69,7 +69,6 @@ public partial class MainWindow : Window
         ModePlain.ToolTip = Loc.T("Everyday words.", "Gündelik dil.");
         ModeTech.ToolTip = Loc.T("Stop codes, drivers, evidence and all of the reasoning.", "Durdurma kodları, sürücüler, kanıt ve tüm gerekçeler.");
         (_technical ? ModeTech : ModePlain).IsChecked = true;
-        MoreLabel.Text = Loc.T("Options", "Seçenekler");
         LastRead.Text = Loc.T("reading…", "okunuyor…");
         RefreshButton.ToolTip = Loc.T("Read again (F5)", "Yeniden oku (F5)");
         AutomationProperties.SetName(RefreshButton, Loc.T("Refresh", "Yenile"));
@@ -109,6 +108,9 @@ public partial class MainWindow : Window
         ChangesLede.Text = Loc.T("Drivers and Windows updates installed while the record runs. A change is flagged only when crashes became clearly more frequent after it.",
                                  "Kayıt süresince kurulan sürücüler ve Windows güncellemeleri. Bir değişiklik yalnızca sonrasında çökmeler belirgin biçimde sıklaştıysa işaretlenir.");
 
+        LabelSettings();
+        ApplyBrand();
+        AutoUpdate.Available += rel => Dispatcher.BeginInvoke(() => OfferUpdate(rel));
         BuildNav();
         Nav.SelectedIndex = 0;
         KeyDown += OnKey;
@@ -116,7 +118,7 @@ public partial class MainWindow : Window
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
         {
             if (e.Category is Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Color or Microsoft.Win32.UserPreferenceCategory.VisualStyle)
-                Dispatcher.BeginInvoke(() => { if (_current is not null) Render(_current); }, System.Windows.Threading.DispatcherPriority.Background);
+                Dispatcher.BeginInvoke(() => { ApplyBrand(); if (_current is not null) Render(_current); }, System.Windows.Threading.DispatcherPriority.Background);
         };
     }
 
@@ -130,7 +132,7 @@ public partial class MainWindow : Window
 
     private void BuildNav()
     {
-        int sel = Math.Max(0, Nav.SelectedIndex);
+        int sel = NavSettings.SelectedIndex == 0 ? -1 : Math.Max(0, Nav.SelectedIndex);
         var label = _railCollapsed ? Visibility.Collapsed : Visibility.Visible;
         int stops = _shown.Count(e => e.IsStop), warn = _shown.Count(e => !e.IsStop);
         int hw = _shown.Count(e => e.Time >= DateTime.Now.AddDays(-Summary.RecentDays) && e.Kind is CrashKind.HardwareError or CrashKind.GpuReset or CrashKind.DiskError);
@@ -142,12 +144,30 @@ public partial class MainWindow : Window
             new NavEntry("", Loc.T("Changes", "Değişiklikler"), _current is null ? "" : $"{_current.Changes.Count}", label),
         };
         Nav.SelectedIndex = sel;
+        bool settings = NavSettings.SelectedIndex == 0;
+        NavSettings.ItemsSource = new[] { new NavEntry("\uE713", Loc.T("Settings", "Ayarlar"), "", label) };
+        if (settings) NavSettings.SelectedIndex = 0;
     }
 
     private void OnNavigate(object sender, SelectionChangedEventArgs e)
     {
         int i = Nav.SelectedIndex;
         if (i < 0) return;
+        NavSettings.SelectedIndex = -1;
+        ShowOnly(i);
+    }
+
+    private void OnNavigateSettings(object sender, SelectionChangedEventArgs e)
+    {
+        if (NavSettings.SelectedIndex != 0) return;
+        Nav.SelectedIndex = -1;
+        LoadSettings();
+        ShowOnly(4);
+    }
+
+    private void ShowOnly(int i)
+    {
+        PageSettings.Visibility = i == 4 ? Visibility.Visible : Visibility.Collapsed;
         PageSummary.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
         PageEvents.Visibility = i == 1 ? Visibility.Visible : Visibility.Collapsed;
         PageHardware.Visibility = i == 2 ? Visibility.Visible : Visibility.Collapsed;
@@ -674,33 +694,6 @@ public partial class MainWindow : Window
         if (_current is not null) Render(_current);
     }
 
-    private async void OnMore(object sender, RoutedEventArgs args)
-    {
-        var menu = new ContextMenu { PlacementTarget = MoreButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
-        menu.Items.Add(Item(Loc.T("Save report…", "Raporu kaydet…"), OnExport));
-        menu.Items.Add(_demo ? Item(Loc.T("Back to my PC", "Bilgisayarıma dön"), OnDemoBack) : Item(Loc.T("See an example", "Örnek göster"), OnDemo));
-        int locked = EventSource.LockedDumps;
-        if (locked > 0 && !Autostart.IsPackaged && !_demo)
-        {
-            var unlock = Item(Loc.T($"Read {locked} locked crash dump(s)…", $"Kilitli {locked} döküm dosyasını oku…"), OnUnlock);
-            unlock.ToolTip = Loc.T("Windows lets only administrators open these. Crashlens copies them once to your own AppData folder after one UAC prompt; nothing leaves this PC.",
-                                   "Windows bunları yalnızca yöneticilere açıyor. Crashlens tek bir UAC onayıyla onları bir kez kendi AppData klasörüne kopyalar; hiçbir şey bu bilgisayardan çıkmaz.");
-            menu.Items.Add(unlock);
-        }
-        menu.Items.Add(new Separator());
-        var start = new MenuItem { Header = Loc.T("Start with Windows and warn me after a crash", "Windows ile başlat, çökmeden sonra beni uyar"), IsCheckable = true, IsChecked = await Autostart.IsOnAsync() };
-        start.Click += async (_, _) => start.IsChecked = await Autostart.SetAsync(start.IsChecked);
-        menu.Items.Add(start);
-        menu.IsOpen = true;
-    }
-
-    private static MenuItem Item(string text, RoutedEventHandler click)
-    {
-        var m = new MenuItem { Header = text };
-        m.Click += click;
-        return m;
-    }
-
     private void OnExport(object sender, RoutedEventArgs args)
     {
         if (_verdict is null) return;
@@ -742,6 +735,220 @@ public partial class MainWindow : Window
         if (_real is not null) Render(_real);
     }
 
+    // ---- brand ----
+
+    /// <summary>
+    /// The interface takes its colours from the icon, the way Leica keeps its red to the badge: the crimson stays in
+    /// the icon (and red keeps meaning "crash"), controls use the lens's warm ivory on dark and a warm graphite on
+    /// light, and links use the soft coral of the icon's pulse line. Light or dark itself follows Windows.
+    /// </summary>
+    private void ApplyBrand()
+    {
+        var text = (TryFindResource("TextFillColorPrimaryBrush") as SolidColorBrush)?.Color ?? Colors.White;
+        bool dark = (0.2126 * text.R + 0.7152 * text.G + 0.0722 * text.B) / 255 > 0.5;
+        void Set(string key, uint argb) => Resources[key] = new SolidColorBrush(Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb));
+        if (dark)
+        {
+            Set("AccentFillColorDefaultBrush", 0xFFEDE4D8);   // lens ivory
+            Set("AccentFillColorSecondaryBrush", 0xFFF5EEE4);
+            Set("AccentFillColorTertiaryBrush", 0xFFDCD2C4);
+            Set("AccentTextFillColorPrimaryBrush", 0xFFF2A79D); // pulse coral, softened
+            Set("TextOnAccentFillColorPrimaryBrush", 0xFF231A17);
+        }
+        else
+        {
+            Set("AccentFillColorDefaultBrush", 0xFF2B2422);   // warm graphite
+            Set("AccentFillColorSecondaryBrush", 0xFF3D3431);
+            Set("AccentFillColorTertiaryBrush", 0xFF4A403C);
+            Set("AccentTextFillColorPrimaryBrush", 0xFF8A2D26); // icon crimson, deep
+            Set("TextOnAccentFillColorPrimaryBrush", 0xFFFBF7F2);
+        }
+    }
+
+    // ---- settings ----
+
+    private void LabelSettings()
+    {
+        SettingsTitle.Text = Loc.T("Settings", "Ayarlar");
+        SettingsLede.Text = Loc.T("Crashlens works on this PC only and sends nothing anywhere.", "Crashlens yalnızca bu bilgisayarda çalışır ve hiçbir yere bir şey göndermez.");
+        SecStart.Text = Loc.T("Startup and notifications", "Başlangıç ve bildirimler");
+        SetAutostartTitle.Text = Loc.T("Start with Windows", "Windows ile başlat");
+        SetAutostartText.Text = Loc.T("Crashlens waits quietly in the notification area, so it sees the next crash as soon as the PC is back.", "Crashlens bildirim alanında sessizce bekler; böylece bilgisayar açılır açılmaz bir sonraki çökmeyi görür.");
+        SetNotifyTitle.Text = Loc.T("Notify me after a crash", "Çökmeden sonra bildir");
+        SetNotifyText.Text = Loc.T("A notification after a blue screen, sudden reset or graphics reset. Warnings that did not stop the PC stay in the window.", "Mavi ekran, ani kapanma ya da ekran kartı sıfırlamasından sonra bildirim. Bilgisayarı durdurmayan uyarılar pencerede kalır.");
+        SecReport.Text = Loc.T("Report and example", "Rapor ve örnek");
+        SetExportTitle.Text = Loc.T("Save a report", "Rapor kaydet");
+        SetExportText.Text = Loc.T("A text file for a forum or a repair shop. Your user name, PC name and profile folder are left out.", "Forum ya da teknik servis için metin dosyası. Kullanıcı adın, bilgisayar adın ve profil klasörün yazılmaz.");
+        SetExport.Content = Loc.T("Save…", "Kaydet…");
+        SetDemoTitle.Text = Loc.T("Example data", "Örnek veri");
+        SetDemoText.Text = Loc.T("See how Crashlens explains a PC with a faulty driver. Your own records are not touched.", "Crashlens'in hatalı sürücüsü olan bir bilgisayarı nasıl açıkladığını gör. Kendi kayıtlarına dokunulmaz.");
+        SecDumps.Text = Loc.T("Crash dumps", "Döküm dosyaları");
+        SetUnlockTitle.Text = Loc.T("Locked crash dumps", "Kilitli döküm dosyaları");
+        SetUnlock.Content = Loc.T("Read (admin)…", "Oku (yönetici)…");
+        SetDumpFolderTitle.Text = Loc.T("Dump folder", "Döküm klasörü");
+        SetDumpFolderText.Text = Loc.T("Where Windows keeps the small crash dumps Crashlens reads.", "Windows'un, Crashlens'in okuduğu küçük döküm dosyalarını tuttuğu yer.");
+        SetDumpFolder.Content = Loc.T("Open", "Aç");
+        SecUpdates.Text = Loc.T("Updates", "Güncellemeler");
+        SetUpdatesTitle.Text = Loc.T("Tell me when a new version is out", "Yeni sürüm çıkınca haber ver");
+        SetCheck.Content = Loc.T("Check for updates", "Güncellemeleri denetle");
+        UpdateNow.Content = Loc.T("Update now", "Şimdi güncelle");
+        SecData.Text = Loc.T("Data and privacy", "Veri ve gizlilik");
+        SetDataTitle.Text = Loc.T("What Crashlens keeps", "Crashlens neyi saklar");
+        SetDataText.Text = Loc.T("One settings file (crashes already shown, your choices, fixes you tried) and a small log of its own errors.", "Tek bir ayar dosyası (gösterilen çökmeler, seçimlerin, denediğin çözümler) ve kendi hatalarının küçük bir günlüğü.");
+        SetOpenData.Content = Loc.T("Settings file", "Ayar dosyası");
+        SetOpenLog.Content = Loc.T("Error log", "Hata günlüğü");
+        SetResetTitle.Text = Loc.T("Start fresh", "Sıfırdan başla");
+        SetResetText.Text = Loc.T("Forgets the crashes already shown and the fixes you tried. The Windows records stay as they are.", "Gösterilen çökmeleri ve denediğin çözümleri unutur. Windows kayıtları olduğu gibi kalır.");
+        SetReset.Content = Loc.T("Reset…", "Sıfırla…");
+        SecAbout.Text = Loc.T("About", "Hakkında");
+        SetPrivacy.Content = Loc.T("Privacy policy", "Gizlilik politikası");
+    }
+
+    private async void LoadSettings()
+    {
+        var store = SeenStore.Load(SeenStore.DefaultPath);
+        SetNotify.IsChecked = store.Notifications;
+        SetDemo.Content = _demo ? Loc.T("Back to my PC", "Bilgisayarıma dön") : Loc.T("Show", "Göster");
+
+        int locked = EventSource.LockedDumps;
+        SetUnlockRow.Visibility = Autostart.IsPackaged ? Visibility.Collapsed : Visibility.Visible;
+        SetUnlock.IsEnabled = locked > 0;
+        SetUnlockText.Text = locked > 0
+            ? Loc.T($"Windows lets only administrators open {locked} newer dump(s). After one UAC prompt Crashlens copies them to your own AppData folder and reads them there.",
+                    $"Windows {locked} yeni döküm dosyasını yalnızca yöneticilere açıyor. Tek bir UAC onayından sonra Crashlens onları kendi AppData klasörüne kopyalayıp orada okur.")
+            : Loc.T("Every dump on this PC can be read; nothing is locked.", "Bu bilgisayardaki tüm döküm dosyaları okunabiliyor; kilitli olan yok.");
+
+        SetUpdates.IsEnabled = SetCheck.IsEnabled = AutoUpdate.Applies;
+        SetUpdates.IsChecked = AutoUpdate.Applies && AutoUpdate.IsEnabled;
+        string version = AutoUpdate.Current.ToString(3);
+        SetUpdatesText.Text = Loc.T("Checks at most once a day. Nothing is installed until you choose “Update now”.", "Günde en fazla bir kez bakar. Sen “Şimdi güncelle” demeden hiçbir şey kurulmaz.");
+        SetCheckTitle.Text = Loc.T($"Crashlens {version}", $"Crashlens {version}");
+        if (_checkStatus is null)
+            SetCheckText.Text = AutoUpdate.Applies
+                ? Loc.T("Updates come from Crashlens's GitHub releases and run only if their checksum matches.", "Güncellemeler Crashlens'in GitHub sürümlerinden gelir; yalnızca sağlama toplamı tutarsa çalıştırılır.")
+                : Loc.T("The Microsoft Store keeps Crashlens up to date.", "Crashlens'i Microsoft Store güncel tutar.");
+        SetAboutTitle.Text = $"Crashlens {version}";
+        SetAboutText.Text = Loc.T("Explains why a Windows PC crashed, in plain words. By Malthen.", "Bir Windows bilgisayarının neden çöktüğünü sade bir dille anlatır. Malthen tarafından.");
+        SetAutostart.IsChecked = await Autostart.IsOnAsync();
+    }
+
+    private async void OnSetAutostart(object sender, RoutedEventArgs e) => SetAutostart.IsChecked = await Autostart.SetAsync(SetAutostart.IsChecked == true);
+
+    private void OnSetNotify(object sender, RoutedEventArgs e)
+    {
+        var store = SeenStore.Load(SeenStore.DefaultPath);
+        store.Notifications = SetNotify.IsChecked == true;
+        try { store.Save(SeenStore.DefaultPath); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Log.Write("Setting not saved: " + x.Message); }
+    }
+
+    private void OnSetUpdates(object sender, RoutedEventArgs e) => AutoUpdate.IsEnabled = SetUpdates.IsChecked == true;
+
+    private string? _checkStatus;
+    private AutoUpdate.Release? _offered;
+
+    private async void OnCheckUpdates(object sender, RoutedEventArgs e)
+    {
+        SetCheck.IsEnabled = false;
+        SetCheckText.Text = _checkStatus = Loc.T("Checking…", "Denetleniyor…");
+        try
+        {
+            var rel = await AutoUpdate.LatestAsync();
+            if (rel is not null && rel.Version > AutoUpdate.Trim(AutoUpdate.Current))
+            {
+                SetCheckText.Text = _checkStatus = Loc.T($"Crashlens {rel.Version} is available.", $"Crashlens {rel.Version} çıktı.");
+                OfferUpdate(rel);
+            }
+            else SetCheckText.Text = _checkStatus = Loc.T("You have the latest version.", "En son sürümü kullanıyorsun.");
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException)
+        {
+            SetCheckText.Text = _checkStatus = Loc.T("Could not reach GitHub. Check the connection and try again.", "GitHub'a ulaşılamadı. Bağlantını kontrol edip yeniden dene.");
+            Log.Write("Manual update check failed: " + ex.Message);
+        }
+        finally { SetCheck.IsEnabled = true; }
+    }
+
+    /// <summary>A newer version: say so on the summary and let the user decide.</summary>
+    private void OfferUpdate(AutoUpdate.Release rel)
+    {
+        _offered = rel;
+        bool checkable = rel.SetupUrl is not null && rel.Sha256 is not null;
+        UpdateText.Text = checkable
+            ? Loc.T($"Crashlens {rel.Version} is available. Updating takes a minute; Crashlens opens again by itself.", $"Crashlens {rel.Version} çıktı. Güncelleme bir dakika sürer; Crashlens kendiliğinden yeniden açılır.")
+            : Loc.T($"Crashlens {rel.Version} is available.", $"Crashlens {rel.Version} çıktı.");
+        UpdateNow.Content = checkable ? Loc.T("Update now", "Şimdi güncelle") : Loc.T("Open download page", "İndirme sayfasını aç");
+        UpdateNow.IsEnabled = true;
+        UpdateBanner.Visibility = Visibility.Visible;
+    }
+
+    private async void OnUpdateNow(object sender, RoutedEventArgs e)
+    {
+        if (_offered is not { } rel) return;
+        if (rel.SetupUrl is null || rel.Sha256 is null) { Open(rel.PageUrl); return; }
+        UpdateNow.IsEnabled = false;
+        UpdateText.Text = Loc.T("Downloading the update…", "Güncelleme indiriliyor…");
+        try
+        {
+            var progress = new Progress<double>(f => UpdateText.Text = Loc.T($"Downloading the update… {f:P0}", $"Güncelleme indiriliyor… %{f * 100:0}"));
+            if (await AutoUpdate.InstallAsync(rel, progress))
+            {
+                AllowClose = true;
+                Application.Current.Shutdown();
+                return;
+            }
+            UpdateText.Text = Loc.T("The download didn't match the published file, so it wasn't run. You can get the update from the download page.",
+                                    "İndirilen dosya yayımlanan dosyayla eşleşmedi, bu yüzden çalıştırılmadı. Güncellemeyi indirme sayfasından alabilirsin.");
+            UpdateNow.Content = Loc.T("Open download page", "İndirme sayfasını aç");
+            _offered = rel with { SetupUrl = null };
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            UpdateText.Text = Loc.T("The update couldn't be downloaded: ", "Güncelleme indirilemedi: ") + ex.Message;
+        }
+        UpdateNow.IsEnabled = true;
+    }
+
+    private void OnSetDemo(object sender, RoutedEventArgs e)
+    {
+        if (_demo) OnDemoBack(sender, e); else ShowDemo();
+    }
+
+    private static void Open(string target)
+    {
+        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
+        catch (Exception e) when (e is Win32Exception or FileNotFoundException) { Log.Write($"Could not open {target}: {e.Message}"); }
+    }
+
+    private void OnDumpFolder(object sender, RoutedEventArgs e) => Open(EventSource.DumpFolders().First());
+
+    private void OnOpenData(object sender, RoutedEventArgs e)
+    {
+        if (File.Exists(SeenStore.DefaultPath)) Process.Start("explorer.exe", $"/select,\"{SeenStore.DefaultPath}\"");
+        else Open(System.IO.Path.GetDirectoryName(SeenStore.DefaultPath)!);
+    }
+
+    private void OnOpenLog(object sender, RoutedEventArgs e)
+    {
+        var log = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Crashlens", "log.txt");
+        if (File.Exists(log)) Open(log);
+        else MessageBox.Show(this, Loc.T("No errors so far: the log is empty.", "Şimdiye kadar hata yok: günlük boş."), "Crashlens");
+    }
+
+    private void OnReset(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this, Loc.T("Forget the crashes already shown and the fixes you tried?", "Gösterilen çökmeler ve denediğin çözümler unutulsun mu?"), "Crashlens",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        var store = SeenStore.Load(SeenStore.DefaultPath);
+        store.Seen.Clear();
+        store.Attempts.Clear();
+        store.FirstRunDone = false;
+        try { store.Save(SeenStore.DefaultPath); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Log.Write("Reset not saved: " + x.Message); }
+        ShowAttempt();
+    }
+
+    private void OnPrivacy(object sender, RoutedEventArgs e) => Open("https://malthen.dev/privacy/crashlens");
+
+
     // ---- layout ----
 
     /// <summary>Rail collapses to icons, panels stack, and an event opens over the list as the window narrows.</summary>
@@ -753,7 +960,7 @@ public partial class MainWindow : Window
         {
             _railCollapsed = collapse;
             RailColumn.Width = new GridLength(collapse ? 64 : 232);
-            ModeLabel.Visibility = MoreLabel.Visibility = collapse ? Visibility.Collapsed : Visibility.Visible;
+            ModeLabel.Visibility = collapse ? Visibility.Collapsed : Visibility.Visible;
             
             ((FrameworkElement)ModePlain.Parent).Parent.SetValue(VisibilityProperty, collapse ? Visibility.Collapsed : Visibility.Visible);
             BuildNav();
@@ -811,7 +1018,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Opens a page by number (0 Summary, 1 Events, 2 Hardware, 3 Changes); used for screenshots.</summary>
-    public void ShowPage(int i) => Nav.SelectedIndex = i;
+    public void ShowPage(int i) { if (i == 4) NavSettings.SelectedIndex = 0; else Nav.SelectedIndex = i; }
 
     private async void OnUnlock(object sender, RoutedEventArgs args)
     {
