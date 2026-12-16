@@ -57,7 +57,14 @@ public partial class MainWindow : Window
     private Brush HairBrush => R("CardStrokeColorDefaultBrush", Colors.Gray);
     private Brush Track => R("ControlStrongStrokeColorDisabledBrush", Colors.Gray);
     private Brush CellEmpty => R("ControlStrongStrokeColorDisabledBrush", Colors.Gray);
-    private static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
+    private static readonly FontFamily Figures = new("Segoe UI Variable Display, Segoe UI");
+
+    private static TextBlock Figure(string text, double size)
+    {
+        var t = new TextBlock { Text = text, FontFamily = Figures, FontSize = size };
+        System.Windows.Documents.Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular);
+        return t;
+    }
 
     public MainWindow()
     {
@@ -327,7 +334,8 @@ public partial class MainWindow : Window
             var fill = new Rectangle { Fill = i == 0 ? Accent : Ink3, RadiusX = 1, RadiusY = 1, HorizontalAlignment = HorizontalAlignment.Left };
             track.Children.Add(fill);
             track.SizeChanged += (_, e) => fill.Width = Math.Max(3, e.NewSize.Width * s.Share);
-            var pct = new TextBlock { Text = $"{s.Share * 100:0}%", FontFamily = Mono, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = i == 0 ? Ink : Ink2 };
+            var pct = Figure($"{s.Share * 100:0}%", 13.5);
+            pct.HorizontalAlignment = HorizontalAlignment.Right; pct.VerticalAlignment = VerticalAlignment.Center; pct.Foreground = i == 0 ? Ink : Ink2;
             Grid.SetColumn(track, 1); Grid.SetColumn(pct, 2);
             g.Children.Add(name); g.Children.Add(track); g.Children.Add(pct);
             if (_technical) g.ToolTip = Loc.T($"{s.Signals} signal(s)", $"{s.Signals} işaret");
@@ -360,7 +368,9 @@ public partial class MainWindow : Window
             head.Children.Add(new Rectangle { Width = 6, Height = 6, Fill = n > 0 ? tint : HairBrush, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
             head.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Ink3, TextTrimming = TextTrimming.CharacterEllipsis });
             p.Children.Add(head);
-            p.Children.Add(new TextBlock { Text = n.ToString(), FontFamily = Mono, FontSize = 28, Margin = new Thickness(0, 6, 0, 0), Foreground = n > 0 ? Ink : Ink3 });
+            var figure = Figure(n.ToString(), 30);
+            figure.FontWeight = FontWeights.SemiBold; figure.Margin = new Thickness(0, 4, 0, 0); figure.Foreground = n > 0 ? Ink : Ink3;
+            p.Children.Add(figure);
             cell.Child = p;
             AutomationProperties.SetName(cell, $"{label}: {n}");
             Readouts.Children.Add(cell);
@@ -698,6 +708,7 @@ public partial class MainWindow : Window
     {
         if (ModeTech is null || ModePlain is null || _technical == (ModeTech.IsChecked == true)) return;
         _technical = ModeTech.IsChecked == true;
+        if (_noSave) { if (_current is not null) Render(_current); return; }
         var store = SeenStore.Load(SeenStore.DefaultPath);
         store.Technical = _technical;
         try { store.Save(SeenStore.DefaultPath); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
@@ -730,6 +741,15 @@ public partial class MainWindow : Window
     }
 
     private void OnDemo(object sender, RoutedEventArgs args) => ShowDemo();
+
+    private bool _noSave;
+
+    /// <summary>Screenshots: Simple or Technical wording without touching the saved choice.</summary>
+    public void UseWording(bool technical)
+    {
+        _noSave = true;
+        (technical ? ModeTech : ModePlain).IsChecked = true;
+    }
 
     public void ShowDemo()
     {
@@ -811,11 +831,13 @@ public partial class MainWindow : Window
         SetResetText.Text = Loc.T("Forgets the crashes already shown and the fixes you tried. The Windows records stay as they are.", "Gösterilen çökmeleri ve denediğin çözümleri unutur. Windows kayıtları olduğu gibi kalır.");
         SetReset.Content = Loc.T("Reset…", "Sıfırla…");
         SecAbout.Text = Loc.T("About", "Hakkında");
+        SecFamily.Text = Loc.T("Also by Malthen", "Malthen'in diğer uygulamaları");
         SetPrivacy.Content = Loc.T("Privacy policy", "Gizlilik politikası");
     }
 
     private async void LoadSettings()
     {
+        FamilyList.ItemsSource = Family();
         var store = SeenStore.Load(SeenStore.DefaultPath);
         SetNotify.IsChecked = store.Notifications;
         SetDemo.Content = _demo ? Loc.T("Back to my PC", "Bilgisayarıma dön") : Loc.T("Show", "Göster");
@@ -838,7 +860,9 @@ public partial class MainWindow : Window
                 ? Loc.T("Updates come from Crashlens's GitHub releases and run only if their checksum matches.", "Güncellemeler Crashlens'in GitHub sürümlerinden gelir; yalnızca sağlama toplamı tutarsa çalıştırılır.")
                 : Loc.T("The Microsoft Store keeps Crashlens up to date.", "Crashlens'i Microsoft Store güncel tutar.");
         SetAboutTitle.Text = $"Crashlens {version}";
-        SetAboutText.Text = Loc.T("Explains why a Windows PC crashed, in plain words. By Malthen.", "Bir Windows bilgisayarının neden çöktüğünü sade bir dille anlatır. Malthen tarafından.");
+        string copyright = typeof(MainWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyCopyrightAttribute), false)
+            .OfType<System.Reflection.AssemblyCopyrightAttribute>().FirstOrDefault()?.Copyright ?? "© Malthen";
+        SetAboutText.Text = Loc.T("Explains why a Windows PC crashed, in plain words.", "Bir Windows bilgisayarının neden çöktüğünü sade bir dille anlatır.") + "\n" + copyright;
         SetAutostart.IsChecked = await Autostart.IsOnAsync();
     }
 
@@ -958,13 +982,45 @@ public partial class MainWindow : Window
 
     private void OnPrivacy(object sender, RoutedEventArgs e) => Open("https://malthen.dev/privacy/crashlens");
 
+    /// <summary>A sister app: opened if it is installed, otherwise its page on malthen.dev. No ads, no nagging: it lives in Settings only.</summary>
+    private sealed record FamilyApp(string Name, string Text, string Action, string Target);
+
+    private static IReadOnlyList<FamilyApp> Family()
+    {
+        string programs = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+        FamilyApp App(string name, string text, string exe, string slug)
+        {
+            string path = System.IO.Path.Combine(programs, name, exe);
+            return File.Exists(path)
+                ? new(name, text, Loc.T("Open", "Aç"), path)
+                : new(name, text, Loc.T("Learn more", "Göz at"), $"https://malthen.dev/ProjectDetail/{slug}");
+        }
+        return
+        [
+            App("Kestrel", Loc.T("Shows what starts with Windows and what slows it down, and cleans up safely. Handy when crashes come with a slow, cluttered PC.",
+                                 "Windows ile neyin açıldığını ve neyin yavaşlattığını gösterir, güvenle temizler. Çökmelere yavaş ve dağınık bir bilgisayar eşlik ediyorsa işe yarar."), "Kestrel.exe", "kestrel"),
+            App("Dusk", Loc.T("A calm shutdown timer: turn the PC off after a download or at a set time, without leaving it running all night.",
+                              "Sakin bir kapatma zamanlayıcısı: bilgisayarı bir indirme bitince ya da belirli bir saatte kapatır, bütün gece açık kalmaz."), "Dusk.exe", "dusk"),
+        ];
+    }
+
+    private void OnFamily(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: FamilyApp app }) Open(app.Target);
+    }
+
 
     // ---- layout ----
 
     /// <summary>Rail collapses to icons, panels stack, and an event opens over the list as the window narrows.</summary>
     private void OnWindowSize(object sender, SizeChangedEventArgs e)
     {
-        double w = e.NewSize.Width;
+        // Big windows: scale everything together (text, spacing, the 1200 px column) up to 1.3×, so nothing ends up small.
+        double scale = Math.Clamp(e.NewSize.Width / 1500.0, 1.0, 1.3);
+        Zoom.ScaleX = Zoom.ScaleY = scale;
+        if (System.Windows.Shell.WindowChrome.GetWindowChrome(this) is { } chrome) chrome.CaptionHeight = 44 * scale;
+        TitleRight.Margin = new Thickness(0, 0, 150 / scale, 0); // the caption buttons do not scale
+        double w = e.NewSize.Width / scale;
         bool collapse = w < 900;
         if (collapse != _railCollapsed)
         {

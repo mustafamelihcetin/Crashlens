@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Crashlens" Width="1180" Height="780" MinWidth="640" MinHeight="520"
         WindowStartupLocation="CenterScreen" Icon="Assets/crashlens.ico"
-        SizeChanged="OnWindowSize">
+        SizeChanged="OnWindowSize" FontFamily="Segoe UI Variable Text, Segoe UI">
     <!-- Like Kestrel: content runs into the title bar; Windows still draws the caption buttons, Snap layouts and shadow.
          The window itself has no background of its own: the dark Mica backdrop shows through, and with it the
          caption buttons (an opaque window background paints over them).
@@ -14,7 +14,13 @@
 
     <Window.Resources>
         <!-- Every colour comes from the Windows theme (light or dark) and accent; nothing is fixed. -->
+        <!-- Windows 11's own optical-size family: Display for headings and figures, Text for reading. -->
+        <FontFamily x:Key="Display">Segoe UI Variable Display, Segoe UI</FontFamily>
         <FontFamily x:Key="Mono">Cascadia Mono, Consolas</FontFamily>
+        <Style x:Key="Figure" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource Display}" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        </Style>
 
         <Style x:Key="Icon" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
@@ -35,7 +41,8 @@
             <Setter Property="Margin" Value="0,0,0,14" />
         </Style>
         <Style x:Key="PageTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="26" />
+            <Setter Property="FontFamily" Value="{StaticResource Display}" />
+            <Setter Property="FontSize" Value="28" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,0,0,6" />
         </Style>
@@ -266,7 +273,7 @@
                     <ColumnDefinition Width="18" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding When}" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                <TextBlock Text="{Binding When}" Style="{StaticResource Figure}" FontSize="12.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Top" Margin="0,2,0,0" />
                 <Rectangle Grid.Column="1" Width="8" Height="8" RadiusX="1" RadiusY="1" Fill="{Binding Tint}" VerticalAlignment="Top" Margin="0,6,0,0" HorizontalAlignment="Left" />
                 <StackPanel Grid.Column="2">
                     <TextBlock Text="{Binding Title}" FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" />
@@ -277,7 +284,11 @@
         </DataTemplate>
     </Window.Resources>
 
-    <Grid>
+    <!-- Everything scales together on big windows, so text never ends up small on a large screen. -->
+    <Grid x:Name="Root">
+        <Grid.LayoutTransform>
+            <ScaleTransform x:Name="Zoom" ScaleX="1" ScaleY="1" />
+        </Grid.LayoutTransform>
         <Grid.RowDefinitions>
             <RowDefinition Height="44" />
             <RowDefinition Height="*" />
@@ -289,11 +300,11 @@
 
         <!-- Title bar: drag anywhere; the system buttons sit on the right. -->
         <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Margin="20,0,0,0" VerticalAlignment="Center">
-            <Image Source="Assets/crashlens.ico" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
+            <Image Source="Assets/crashlens.png" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
             <TextBlock Text="Crashlens" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,150,0" VerticalAlignment="Center">
-            <TextBlock x:Name="LastRead" FontSize="12" FontFamily="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+        <StackPanel x:Name="TitleRight" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,150,0" VerticalAlignment="Center">
+            <TextBlock x:Name="LastRead" FontSize="12" Style="{StaticResource Figure}" Foreground="{DynamicResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
             <Button x:Name="RefreshButton" Style="{StaticResource Quiet}" Click="OnRefresh" Padding="8,6" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                     WindowChrome.IsHitTestVisibleInChrome="True">
                 <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="13" />
@@ -319,7 +330,7 @@
                             <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="14" />
                             <TextBlock Grid.Column="1" Text="{Binding Label}" Margin="12,0,8,0" VerticalAlignment="Center" FontSize="14"
                                        Visibility="{Binding LabelVisibility}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="2" Text="{Binding Status}" FontFamily="{StaticResource Mono}" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                            <TextBlock Grid.Column="2" Text="{Binding Status}" Style="{StaticResource Figure}" FontSize="12.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                        VerticalAlignment="Center" Visibility="{Binding LabelVisibility}" />
                         </Grid>
                     </DataTemplate>
@@ -370,12 +381,12 @@
                                 <Grid x:Name="GaugeHost" Width="150" Height="150" VerticalAlignment="Top" Margin="0,0,30,0">
                                     <Canvas x:Name="Gauge" />
                                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <TextBlock x:Name="GaugeValue" FontFamily="{StaticResource Mono}" FontSize="34" HorizontalAlignment="Center" />
+                                        <TextBlock x:Name="GaugeValue" Style="{StaticResource Figure}" FontSize="38" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                         <TextBlock x:Name="GaugeCaption" FontSize="11.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="104" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Grid>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock x:Name="Headline" FontSize="27" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="35" />
+                                    <TextBlock x:Name="Headline" FontFamily="{StaticResource Display}" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="35" />
                                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                         <StackPanel x:Name="EvidenceBar" Orientation="Horizontal" VerticalAlignment="Center" />
                                         <TextBlock x:Name="EvidenceText" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="10,0,0,0" VerticalAlignment="Center" />
@@ -497,8 +508,8 @@
                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
                                 <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
                                     <StackPanel x:Name="Detail" Margin="24,22,24,22">
-                                        <TextBlock x:Name="DTitle" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="DWhen" FontSize="12.5" FontFamily="{StaticResource Mono}" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="0,6,0,22" />
+                                        <TextBlock x:Name="DTitle" FontFamily="{StaticResource Display}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="DWhen" FontSize="13" Style="{StaticResource Figure}" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="0,6,0,22" />
                                         <TextBlock x:Name="DCauseLabel" Style="{StaticResource PanelTitle}" Margin="0,0,0,6" />
                                         <TextBlock x:Name="DCause" TextWrapping="Wrap" FontSize="14" LineHeight="21" Margin="0,0,0,20" />
                                         <TextBlock x:Name="DMeaningLabel" Style="{StaticResource PanelTitle}" Margin="0,0,0,6" />
@@ -542,7 +553,7 @@
                                                 <TextBlock Grid.Column="1" Text="{Binding Part}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Top" />
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
                                                     <Rectangle Width="8" Height="8" RadiusX="1" RadiusY="1" Fill="{Binding Tint}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                    <TextBlock Text="{Binding State}" FontFamily="{StaticResource Mono}" FontSize="12.5" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding State}" Style="{StaticResource Figure}" FontSize="13" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <TextBlock Grid.Column="3" Text="{Binding Text}" FontSize="13.5" LineHeight="20" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                             </Grid>
@@ -589,13 +600,13 @@
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="150" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding When}" FontFamily="{StaticResource Mono}" FontSize="12.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                <TextBlock Text="{Binding When}" Style="{StaticResource Figure}" FontSize="13" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                                 <StackPanel Grid.Column="2">
                                                     <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap" />
                                                     <TextBlock Text="{Binding Flag}" FontSize="12.5" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="{Binding FlagVisibility}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                                 </StackPanel>
-                                                <TextBlock Grid.Column="3" Text="{Binding Around}" ToolTip="{Binding AroundTip}" FontFamily="{StaticResource Mono}" FontSize="12.5"
+                                                <TextBlock Grid.Column="3" Text="{Binding Around}" ToolTip="{Binding AroundTip}" Style="{StaticResource Figure}" FontSize="13"
                                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" />
                                             </Grid>
                                         </Border>
@@ -706,13 +717,29 @@
                             </StackPanel>
                         </Border>
 
+                        <TextBlock x:Name="SecFamily" Style="{StaticResource SectionLabel}" />
+                        <Border Style="{StaticResource PanelBox}" Padding="0">
+                            <ItemsControl x:Name="FamilyList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource SettingRow}">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding Action}" Tag="{Binding}" Click="OnFamily" VerticalAlignment="Center" />
+                                                <StackPanel><TextBlock Text="{Binding Name}" Style="{StaticResource SettingTitle}" /><TextBlock Text="{Binding Text}" Style="{StaticResource SettingText}" /></StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+
                         <TextBlock x:Name="SecAbout" Style="{StaticResource SectionLabel}" />
                         <Border Style="{StaticResource PanelBox}" Padding="0">
                             <Border Style="{StaticResource SettingRow}" BorderThickness="0">
                                 <DockPanel>
                                     <Button x:Name="SetPrivacy" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="OnPrivacy" VerticalAlignment="Center" />
                                     <StackPanel Orientation="Horizontal">
-                                        <Image Source="Assets/crashlens.ico" Width="32" Height="32" Margin="0,0,14,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Top" />
+                                        <Image Source="Assets/crashlens.png" Width="32" Height="32" Margin="0,0,14,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Top" />
                                         <StackPanel><TextBlock x:Name="SetAboutTitle" Style="{StaticResource SettingTitle}" FontWeight="SemiBold" /><TextBlock x:Name="SetAboutText" Style="{StaticResource SettingText}" /></StackPanel>
                                     </StackPanel>
                                 </DockPanel>

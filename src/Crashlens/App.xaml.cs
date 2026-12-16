@@ -69,6 +69,7 @@ public partial class App : Application
                 Shutdown();
             };
             shot.Show();
+            shot.UseWording(e.Args.Contains("--tech", StringComparer.OrdinalIgnoreCase));
             shot.ShowDemo();
             int pageAt = Array.FindIndex(e.Args, a => a.Equals("--page", StringComparison.OrdinalIgnoreCase));
             if (pageAt >= 0 && pageAt + 1 < e.Args.Length && int.TryParse(e.Args[pageAt + 1], out int page)) shot.ShowPage(page);

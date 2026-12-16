@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <Resource Include="Assets\crashlens.ico" />
+    <Resource Include="Assets\crashlens.png" />
   </ItemGroup>
 
   <ItemGroup>
