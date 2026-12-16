@@ -134,7 +134,7 @@ public class EvidenceTests
         var r = AttemptResult.Of(new Attempt(Now.AddDays(-10), "EXPO off"), crashes, Start, Now);
         Assert.Equal((4, 0), (r.Before, r.After));
         Assert.False(r.TooEarly);
-        Assert.Contains("helped", r.Text);
+        Assert.Contains("worked", r.Text);
     }
 
     // ---- new sources ----

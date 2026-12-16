@@ -99,7 +99,7 @@ public static partial class EventParser
             string what = id switch
             {
                 7 => Loc.T("bad block", "bozuk blok"), 51 => Loc.T("paging error", "sayfalama hatası"),
-                153 => Loc.T("I/O retried", "G/Ç yeniden denendi"), 55 => Loc.T("file system damage", "dosya sistemi hasarı"),
+                153 => Loc.T("read/write retried", "okuma/yazma yeniden denendi"), 55 => Loc.T("file system damage", "dosya sistemi hasarı"),
                 _ => Loc.T("controller error", "denetleyici hatası"),
             };
             string device = NullIfEmpty(Named("DriveName") ?? data.ElementAtOrDefault(0)?.Value) ?? provider;

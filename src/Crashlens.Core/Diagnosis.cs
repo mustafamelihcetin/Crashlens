@@ -42,8 +42,8 @@ public static class Diagnosis
 
         if (resets >= 3)
             notes.Add(Loc.T(
-                "Several resets with no blue screen: the PC froze hard or lost power. Check the PSU and power cable, and whether you pressed reset yourself after a freeze.",
-                "Mavi ekransız birden çok kapanma: bilgisayar tamamen dondu ya da elektrik kesildi. PSU'yu ve güç kablosunu kontrol et; donmadan sonra reset'e kendin basıp basmadığını düşün."));
+                "Several resets with no blue screen: the PC froze hard or lost power. Check the power supply (PSU) and power cable, and whether you pressed the reset button yourself after a freeze.",
+                "Mavi ekransız birden çok kapanma: bilgisayar tamamen dondu ya da elektrik kesildi. Güç kaynağını (PSU) ve güç kablosunu kontrol et; donmadan sonra yeniden başlatma tuşuna kendin basıp basmadığını düşün."));
 
         notes.AddRange(DumpNotes(stops));
 
@@ -60,9 +60,9 @@ public static class Diagnosis
             // \Device\HarddiskN\DRm: m grows each time a drive is attached, so many different m mean a drive that comes and goes.
             bool comesAndGoes = disks.Select(e => DeviceOf(e.Detail)).Distinct().Count() >= 3;
             notes.Add(comesAndGoes
-                ? Loc.T($"Disk errors {disks.Count} time(s) ({string.Join(", ", names)}), from a drive that keeps being attached again — typical of a USB drive, card reader or a loose cable. Check that drive's cable and port; it rarely crashes Windows by itself.",
-                        $"{disks.Count} kez disk hatası ({string.Join(", ", names)}); hata veren sürücü sürekli yeniden bağlanıyor — USB disk, kart okuyucu ya da gevşek kablo için tipik. O sürücünün kablosunu ve portunu kontrol et; tek başına Windows'u nadiren çökertir.")
-                : Loc.T($"Disk errors {disks.Count} time(s) ({string.Join(", ", names)}). If Windows or the page file lives there, it can freeze or crash the PC: back it up and check its health.",
+                ? Loc.T($"{disks.Count} disk error(s) ({string.Join(", ", names)}), from a drive that keeps being attached again — typical of a USB drive, card reader or a loose cable. Check that drive's cable and port; it rarely crashes Windows by itself.",
+                        $"{disks.Count} kez disk hatası ({string.Join(", ", names)}); hata veren disk sürekli çıkıp yeniden bağlanıyor — USB disk, kart okuyucu ya da gevşek kablo için tipik. O diskin kablosunu ve portunu kontrol et; tek başına Windows'u nadiren çökertir.")
+                : Loc.T($"{disks.Count} disk error(s) ({string.Join(", ", names)}). If Windows or the page file lives there, it can freeze or crash the PC: back it up and check its health.",
                         $"{disks.Count} kez disk hatası ({string.Join(", ", names)}). Windows ya da sayfa dosyası oradaysa bilgisayarı dondurabilir ya da çökertebilir: yedek al ve sağlığını kontrol et."));
         }
 
@@ -108,7 +108,7 @@ public static class Diagnosis
         foreach (var g in whea.Where(e => e.Whea?.Device is not null).GroupBy(e => e.Whea!.Device!).OrderByDescending(g => g.Count()).Take(2))
             yield return Loc.T(
                 $"{g.Key} reported {g.Count()} PCIe error(s). Reseat the card or drive in its slot, and update its firmware and the BIOS.",
-                $"{g.Key} {g.Count()} PCIe hatası bildirdi. Kartı ya da sürücüyü yuvasına yeniden tak; yazılımını ve BIOS'u güncelle.");
+                $"{g.Key} {g.Count()} PCIe hatası bildirdi. Kartı ya da diski yuvasına yeniden tak; donanım yazılımını (firmware) ve BIOS'u güncelle.");
 
         if (fatal > 0)
             yield return Loc.T(

@@ -82,12 +82,12 @@ public partial class MainWindow : Window
 
         StepLabel.Text = Loc.T("First step", "İlk adım");
         Tried.Content = Loc.T("I tried this", "Bunu denedim");
-        Tried.ToolTip = Loc.T("Crashlens will compare the crashes after today with the same time before.", "Crashlens bugünden sonraki çökmeleri önceki aynı süreyle karşılaştırır.");
+        Tried.ToolTip = Loc.T("In a week, Crashlens compares the crashes from now on with those before and tells you whether this step worked.", "Bir hafta sonra Crashlens bundan sonraki çökmeleri öncekilerle karşılaştırır ve bu adımın işe yarayıp yaramadığını söyler.");
         ExportButton.Content = Loc.T("Save report", "Raporu kaydet");
         ExportButton.ToolTip = Loc.T("A text file for a forum or a repair shop. Your user name and PC name are left out.", "Forum ya da teknik servis için metin dosyası. Kullanıcı adın ve bilgisayar adın yazılmaz.");
         CausesTitle.Text = Loc.T("Where the evidence points", "Kanıtlar nereyi gösteriyor");
-        CausesNote.Text = Loc.T("Share of the last 30 days' evidence. A weighting of what was recorded, not a probability.",
-                                "Son 30 günün kanıtlarındaki pay. Kaydedilenlerin ağırlığıdır, olasılık değil.");
+        CausesNote.Text = Loc.T("How much of the last 30 days' evidence points at each cause. A share of the evidence, not a probability.",
+                                "Son 30 günde kaydedilenlerin her nedene ne kadar işaret ettiği. Kanıtın dağılımıdır, olasılık değil.");
         ReadoutTitle.Text = Loc.T("Last 30 days", "Son 30 gün");
         HeatTitle.Text = Loc.T("Every day on record", "Kayıttaki her gün");
         WhyTitle.Text = Loc.T("Why Crashlens thinks so", "Crashlens neden böyle düşünüyor");
@@ -204,8 +204,8 @@ public partial class MainWindow : Window
         notes.AddRange(Diagnosis.ShiftNotes(shift));
         int locked = _demo ? 0 : EventSource.LockedDumps;
         if (locked > 0 && Autostart.IsPackaged)
-            notes.Add(Loc.T($"Windows locks {locked} newer crash dump(s) to administrators. Their stop codes still come from the log, but the driver at fault cannot be read from them.",
-                            $"Windows {locked} yeni döküm dosyasını yöneticilere kilitliyor. Durdurma kodları yine günlükten okunuyor ama suçlu sürücü bu dosyalardan okunamıyor."));
+            notes.Add(Loc.T($"Windows lets only administrators open the {locked} newest crash dump(s). Stop codes still come from the log, but the driver at fault can't be found without them.",
+                            $"Windows en yeni {locked} döküm dosyasını yalnız yöneticilerin açmasına izin veriyor. Durdurma kodları yine günlükten okunuyor ama bu dosyalar açılmadan suçlu sürücü bulunamaz."));
         _notes = notes;
         _verdict = Summary.Decide(sorted, now, snap.MemoryTests);
 
@@ -318,7 +318,7 @@ public partial class MainWindow : Window
         CausesList.Children.Clear();
         if (split.Count == 0)
         {
-            CausesList.Children.Add(new TextBlock { Text = Loc.T("Nothing recorded to weigh.", "Tartılacak bir kayıt yok."), Foreground = Ink2, FontSize = 13.5 });
+            CausesList.Children.Add(new TextBlock { Text = Loc.T("Nothing on record to weigh.", "Değerlendirilecek bir kayıt yok."), Foreground = Ink2, FontSize = 13.5 });
             return;
         }
         for (int i = 0; i < Math.Min(5, split.Count); i++)
@@ -454,7 +454,7 @@ public partial class MainWindow : Window
                 }
             }
         }
-        AutomationProperties.SetName(Heatmap, Loc.T($"Calendar of {weeks} weeks; {stops.Count} days with stops.", $"{weeks} haftalık takvim; {stops.Count} gün kapanma var."));
+        AutomationProperties.SetName(Heatmap, Loc.T($"Calendar of {weeks} weeks; {stops.Count} days with stops.", $"{weeks} haftalık takvim; {stops.Count} günde kapanma var."));
 
         HeatLegend.Children.Add(new TextBlock { Text = Loc.T("less", "az"), FontSize = 10.5, Foreground = Ink3, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
         foreach (byte a in new byte[] { 0, 0x80, 0xC0, 0xFF })
@@ -604,7 +604,7 @@ public partial class MainWindow : Window
                 ? Loc.T($"{who}: the crash happened inside this driver's code. Strong evidence.", $"{who}: çökme bu sürücünün kodunun içinde oldu. Güçlü kanıt.")
                 : p.Source == EvidenceSource.InstructionPointer
                 ? Loc.T($"{who}: the processor was inside this driver when Windows stopped. Weak evidence on its own.", $"{who}: Windows durduğunda işlemci bu sürücünün içindeydi. Tek başına zayıf kanıt.")
-                : Loc.T($"{who}: this driver was running on the crashing thread. Moderate evidence — it may be the victim, not the cause.", $"{who}: bu sürücü çöken iş parçacığında çalışıyordu. Orta düzey kanıt — suçlu değil kurban da olabilir.");
+                : Loc.T($"{who}: this driver was running on the crashing thread. Moderate evidence: it may have been caught up in the crash rather than caused it.", $"{who}: bu sürücü çöken iş parçacığında çalışıyordu. Orta düzey kanıt: çökmeye yol açmamış, yalnızca ondan etkilenmiş de olabilir.");
             if (driver?.Devices is { Count: > 0 } devs)
                 text += " " + Loc.T($"It drives: {string.Join(", ", devs.Take(3))}.", $"Çalıştırdığı cihaz: {string.Join(", ", devs.Take(3))}.");
             return text;
@@ -619,7 +619,7 @@ public partial class MainWindow : Window
             return text;
         }
         if (d.Suspects.Count == 0 && d.Modules.Count == 0)
-            return Loc.T("The dump holds only the stop code (it is not a small x64 dump this app can read further).", "Döküm yalnız durdurma kodunu içeriyor (bu uygulamanın daha fazlasını okuyabildiği küçük bir x64 dökümü değil).");
+            return Loc.T("Only the stop code could be read from this dump; Crashlens can't read further into this kind of dump.", "Bu döküm dosyasından yalnız durdurma kodu okunabildi; Crashlens bu tür dökümlerin ayrıntısını okuyamıyor.");
         return Loc.T("The dump was read, but it holds too little to name a driver.", "Döküm okundu ama bir sürücüyü işaret edecek kadar bilgi içermiyor.");
     }
 
@@ -657,7 +657,7 @@ public partial class MainWindow : Window
 
         var rows = new List<HwRow>
         {
-            Part("", Loc.T("Processor", "İşlemci"), cpu, Loc.T("No machine-check errors.", "Makine denetimi hatası yok."),
+            Part("", Loc.T("Processor", "İşlemci"), cpu, Loc.T("The processor reported no errors.", "İşlemci hata bildirmedi."),
                 h => Diagnosis.HardwareNotes(h).Skip(1).FirstOrDefault() ?? Loc.T("The CPU reported errors.", "İşlemci hata bildirdi.")),
             Part("", Loc.T("Memory (RAM)", "Bellek (RAM)"), mem,
                 lastTest is null ? Loc.T("No memory errors reported. Windows Memory Diagnostic has not run recently.", "Bellek hatası bildirilmedi. Windows Bellek Tanılama yakın zamanda çalışmadı.")
@@ -667,12 +667,12 @@ public partial class MainWindow : Window
             Part("", Loc.T("PCIe devices", "PCIe cihazları"), pcie, Loc.T("No bus errors.", "Veri yolu hatası yok."),
                 h => string.Join(", ", h.Select(e => e.Whea?.Device).OfType<string>().Distinct().Take(3).DefaultIfEmpty(Loc.T("A device reported errors.", "Bir cihaz hata bildirdi.")))),
             Part("", Loc.T("Graphics", "Ekran kartı"), gpu, Loc.T("The graphics driver never had to be reset.", "Ekran kartı sürücüsü hiç sıfırlanmadı."),
-                h => Loc.T("The graphics driver stopped responding and Windows reset it. Reinstall it cleanly; remove any GPU overclock.", "Ekran kartı sürücüsü yanıt vermeyi kesti ve Windows onu sıfırladı. Temiz kur; hız aşırtmayı kaldır.")),
+                h => Loc.T("The graphics driver stopped responding and Windows reset it. Reinstall it cleanly; remove any GPU overclock.", "Ekran kartı sürücüsü yanıt vermeyi kesti ve Windows onu sıfırladı. Sürücüyü temiz kur; ekran kartı hız aşırtmasını kaldır.")),
             Part("", Loc.T("Disks", "Diskler"), disk, Loc.T("No read or write errors.", "Okuma ya da yazma hatası yok."),
                 h => Diagnosis.Explain(h, now).Skip(1).FirstOrDefault(n => n.Contains("disk", StringComparison.OrdinalIgnoreCase)) ?? Loc.T("A disk reported errors.", "Bir disk hata bildirdi.")),
         };
         if (lastTest is { Passed: false } && rows[1].State == clean)
-            rows[1] = rows[1] with { State = Loc.T("test failed", "test hatalı"), Tint = Red };
+            rows[1] = rows[1] with { State = Loc.T("test found errors", "test hata buldu"), Tint = Red };
         HardwareList.ItemsSource = rows;
     }
 
@@ -687,7 +687,7 @@ public partial class MainWindow : Window
         ColWhen.Text = Loc.T("Date", "Tarih");
         ColKind.Text = Loc.T("Kind", "Tür");
         ColName.Text = Loc.T("What was installed", "Ne kuruldu");
-        ColAround.Text = Loc.T("Crashes 2 wk before → after", "Çökme: 2 hf önce → sonra");
+        ColAround.Text = Loc.T("Crashes (2 weeks before → after)", "Çökme (2 hafta önce → sonra)");
         ChangesList.ItemsSource = changes.OrderByDescending(c => c.Time).Select(c => new ChangeRow(
             c.Time.ToString("dd MMM yyyy"),
             c.Kind == ChangeKind.Driver ? Loc.T("Driver", "Sürücü") : Loc.T("Update", "Güncelleme"),
@@ -816,7 +816,7 @@ public partial class MainWindow : Window
         SetUnlockTitle.Text = Loc.T("Locked crash dumps", "Kilitli döküm dosyaları");
         SetUnlock.Content = Loc.T("Read (admin)…", "Oku (yönetici)…");
         SetDumpFolderTitle.Text = Loc.T("Dump folder", "Döküm klasörü");
-        SetDumpFolderText.Text = Loc.T("Where Windows keeps the small crash dumps Crashlens reads.", "Windows'un, Crashlens'in okuduğu küçük döküm dosyalarını tuttuğu yer.");
+        SetDumpFolderText.Text = Loc.T("The folder where Windows keeps small crash dumps; Crashlens reads them from here.", "Windows'un küçük döküm dosyalarını tuttuğu klasör; Crashlens onları buradan okur.");
         SetDumpFolder.Content = Loc.T("Open", "Aç");
         SecUpdates.Text = Loc.T("Updates", "Güncellemeler");
         SetUpdatesTitle.Text = Loc.T("Tell me when a new version is out", "Yeni sürüm çıkınca haber ver");
@@ -847,7 +847,7 @@ public partial class MainWindow : Window
         SetUnlock.IsEnabled = locked > 0;
         SetUnlockText.Text = locked > 0
             ? Loc.T($"Windows lets only administrators open {locked} newer dump(s). After one UAC prompt Crashlens copies them to your own AppData folder and reads them there.",
-                    $"Windows {locked} yeni döküm dosyasını yalnızca yöneticilere açıyor. Tek bir UAC onayından sonra Crashlens onları kendi AppData klasörüne kopyalayıp orada okur.")
+                    $"Windows {locked} yeni döküm dosyasını yalnızca yöneticilere açıyor. Tek bir UAC onayından sonra Crashlens onları senin AppData klasörüne kopyalayıp orada okur.")
             : Loc.T("Every dump on this PC can be read; nothing is locked.", "Bu bilgisayardaki tüm döküm dosyaları okunabiliyor; kilitli olan yok.");
 
         SetUpdates.IsEnabled = SetCheck.IsEnabled = AutoUpdate.Applies;
@@ -857,7 +857,7 @@ public partial class MainWindow : Window
         SetCheckTitle.Text = Loc.T($"Crashlens {version}", $"Crashlens {version}");
         if (_checkStatus is null)
             SetCheckText.Text = AutoUpdate.Applies
-                ? Loc.T("Updates come from Crashlens's GitHub releases and run only if their checksum matches.", "Güncellemeler Crashlens'in GitHub sürümlerinden gelir; yalnızca sağlama toplamı tutarsa çalıştırılır.")
+                ? Loc.T("Updates come from the official Crashlens releases on GitHub and install only if the file checks out.", "Güncellemeler GitHub'daki resmi Crashlens sürümlerinden gelir; yalnızca dosya doğrulanırsa kurulur.")
                 : Loc.T("The Microsoft Store keeps Crashlens up to date.", "Crashlens'i Microsoft Store güncel tutar.");
         SetAboutTitle.Text = $"Crashlens {version}";
         string copyright = typeof(MainWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyCopyrightAttribute), false)

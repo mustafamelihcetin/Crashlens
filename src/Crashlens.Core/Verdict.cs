@@ -106,7 +106,7 @@ public static class Summary
         if (stops.Count(e => e.Kind == CrashKind.SuddenReset) >= 3)
             return new Verdict(level,
                 Loc.T("Hard freezes or power loss", "Tam donma ya da güç kaybı"),
-                Loc.T("Check the PSU and power cable; watch temperatures under load.", "PSU'yu ve güç kablosunu kontrol et; yük altında sıcaklıkları izle."),
+                Loc.T("Check the power supply (PSU) and power cable; watch temperatures under load.", "Güç kaynağını (PSU) ve güç kablosunu kontrol et; yük altında sıcaklıkları izle."),
                 Confidence.Weak);
 
         return new Verdict(VerdictLevel.Warning,
@@ -141,7 +141,7 @@ public static class Summary
             return new Verdict(VerdictLevel.Calm,
                 Loc.T("No crashes; a PCIe device corrected some errors", "Çökme yok; bir PCIe cihazı bazı hataları düzeltti"),
                 Loc.T("Usually harmless. If it keeps growing, reseat that device and update its firmware and the BIOS.",
-                      "Genelde zararsızdır. Artmaya devam ederse cihazı yuvasına yeniden tak, yazılımını ve BIOS'u güncelle."),
+                      "Genelde zararsızdır. Artmaya devam ederse cihazı yuvasına yeniden tak; donanım yazılımını (firmware) ve BIOS'u güncelle."),
                 Confidence.Weak);
         return new Verdict(VerdictLevel.Calm,
             Loc.T("No crashes in the last 30 days", "Son 30 günde çökme yok"),

@@ -154,18 +154,23 @@ public sealed record AttemptResult(Attempt Attempt, double Days, int Before, int
     {
         get
         {
-            string since = Attempt.Time.ToString("d MMM");
+            string since = Attempt.Time.ToString("d MMMM");
+            int d = (int)Math.Round(Days);
+            string En(int n) => n == 1 ? "1 crash" : $"{n} crashes";
             if (TooEarly)
-                return Loc.T($"You tried “{Attempt.What}” on {since}. Too early to tell: give it at least a week.",
-                             $"{since} tarihinde “{Attempt.What}” denedin. Söylemek için erken: en az bir hafta bekle.");
-            if (After == 0 && Before > 0)
-                return Loc.T($"Since you tried “{Attempt.What}” on {since}: no crashes in {Days:0} days (vs {Before} in the same time before). It looks like it helped.",
-                             $"{since} tarihinde “{Attempt.What}” denediğinden beri: {Days:0} günde çökme yok (önceki aynı sürede {Before}). İşe yaramış görünüyor.");
+                return Loc.T($"You marked this step as tried on {since}. Whether it worked shows here after a week, on {Attempt.Time.AddDays(7):d MMMM}.",
+                             $"Bu adımı denediğini {since} günü işaretledin. İşe yarayıp yaramadığı bir hafta sonra, {Attempt.Time.AddDays(7):d MMMM} günü burada görünecek.");
+            if (After == 0 && Before == 0)
+                return Loc.T($"No crashes in the {d} days since you tried this step, and none in the {d} days before either, so there is nothing to compare yet.",
+                             $"Bu adımı denediğinden beri {d} günde çökme olmadı, ama önceki {d} günde de olmamıştı; karşılaştıracak bir şey yok.");
+            if (After == 0)
+                return Loc.T($"Since you tried this step: no crashes in {d} days, against {En(Before)} in the {d} days before. It looks like it worked.",
+                             $"Bu adımı denediğinden beri {d} günde hiç çökme olmadı; önceki {d} günde {Before} çökme vardı. İşe yaramış görünüyor.");
             if (After < Before)
-                return Loc.T($"Since you tried “{Attempt.What}” on {since}: {After} crash(es) vs {Before} in the same time before. Better, not solved.",
-                             $"{since} tarihinde “{Attempt.What}” denediğinden beri: {After} çökme (önceki aynı sürede {Before}). Daha iyi ama çözülmedi.");
-            return Loc.T($"Since you tried “{Attempt.What}” on {since}: {After} crash(es) vs {Before} in the same time before. It did not help; try the next step.",
-                         $"{since} tarihinde “{Attempt.What}” denediğinden beri: {After} çökme (önceki aynı sürede {Before}). İşe yaramadı; bir sonraki adımı dene.");
+                return Loc.T($"Since you tried this step: {En(After)} in {d} days, against {Before} in the {d} days before. Fewer, but not gone.",
+                             $"Bu adımı denediğinden beri {d} günde {After} çökme oldu; önceki {d} günde {Before} vardı. Azaldı ama bitmedi.");
+            return Loc.T($"Since you tried this step: {En(After)} in {d} days, against {Before} in the {d} days before. It did not help; try the next step.",
+                         $"Bu adımı denediğinden beri {d} günde {After} çökme oldu; önceki {d} günde {Before} vardı. İşe yaramamış görünüyor; sıradaki adımı dene.");
         }
     }
 }
