@@ -1,5 +1,7 @@
 # Lupa
 
+*Formerly Crashlens.*
+
 **Why did my PC crash?** Lupa reads the Windows System log and tells you in plain words.
 
 - Lists every blue screen, sudden reset, forced power-off and hardware (WHEA) error Windows still has on record (up to 6 months), and says how far back that record really goes.
