@@ -523,7 +523,7 @@
 
                 <!-- ===== Hardware ===== -->
                 <ScrollViewer x:Name="PageHardware" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Focusable="False">
-                    <StackPanel Margin="32,26,32,32" MaxWidth="1000" HorizontalAlignment="Left">
+                    <StackPanel Margin="32,26,32,32" MaxWidth="1200">
                         <TextBlock x:Name="HardwareTitle" Style="{StaticResource PageTitle}" />
                         <TextBlock x:Name="HardwareLede" Style="{StaticResource Lede}" />
                         <Border Style="{StaticResource PanelBox}" Padding="0">
@@ -556,13 +556,28 @@
 
                 <!-- ===== Changes ===== -->
                 <ScrollViewer x:Name="PageChanges" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Focusable="False">
-                    <StackPanel Margin="32,26,32,32" MaxWidth="1000" HorizontalAlignment="Left">
+                    <StackPanel Margin="32,26,32,32" MaxWidth="1200">
                         <TextBlock x:Name="ChangesTitle" Style="{StaticResource PageTitle}" />
                         <TextBlock x:Name="ChangesLede" Style="{StaticResource Lede}" />
                         <Border x:Name="ChangesFinding" Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="20,16" Margin="0,0,0,16" Visibility="Collapsed">
                             <TextBlock x:Name="ChangesFindingText" TextWrapping="Wrap" FontSize="14" LineHeight="21" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         </Border>
                         <Border Style="{StaticResource PanelBox}" Padding="0">
+                            <StackPanel>
+                            <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="22,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="150" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="ColWhen" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock x:Name="ColKind" Grid.Column="1" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock x:Name="ColName" Grid.Column="2" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock x:Name="ColAround" Grid.Column="3" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" HorizontalAlignment="Right" />
+                                </Grid>
+                            </Border>
                             <ItemsControl x:Name="ChangesList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -572,25 +587,29 @@
                                                     <ColumnDefinition Width="110" />
                                                     <ColumnDefinition Width="110" />
                                                     <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="150" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Text="{Binding When}" FontFamily="{StaticResource Mono}" FontSize="12.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                                 <StackPanel Grid.Column="2">
                                                     <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap" />
-                                                    <TextBlock Text="{Binding Flag}" FontSize="12.5" Foreground="{DynamicResource AccentFillColorDefaultBrush}" Visibility="{Binding FlagVisibility}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding Flag}" FontSize="12.5" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="{Binding FlagVisibility}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                                 </StackPanel>
+                                                <TextBlock Grid.Column="3" Text="{Binding Around}" ToolTip="{Binding AroundTip}" FontFamily="{StaticResource Mono}" FontSize="12.5"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            </StackPanel>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
 
                 <!-- ===== Settings ===== -->
                 <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Focusable="False">
-                    <StackPanel Margin="32,26,32,32" MaxWidth="860" HorizontalAlignment="Left">
+                    <StackPanel Margin="32,26,32,32" MaxWidth="1200">
                         <TextBlock x:Name="SettingsTitle" Style="{StaticResource PageTitle}" />
                         <TextBlock x:Name="SettingsLede" Style="{StaticResource Lede}" Margin="0,0,0,0" />
 

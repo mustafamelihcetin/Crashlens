@@ -30,7 +30,7 @@ public partial class MainWindow : Window
         public Visibility SubVisibility => Sub.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
     private sealed record HwRow(string Glyph, string Part, string State, Brush Tint, string Text);
-    private sealed record ChangeRow(string When, string Kind, string Name, string Flag)
+    private sealed record ChangeRow(string When, string Kind, string Name, string Flag, string Around, string AroundTip)
     {
         public Visibility FlagVisibility => Flag.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -670,13 +670,23 @@ public partial class MainWindow : Window
     {
         var linked = new Dictionary<ChangeEvent, ChangeSuspect>();
         foreach (var s in _linked) foreach (var c in s.Changes) linked.TryAdd(c, s);
+        // Crashes in the two weeks before and after each change: the raw figures behind the flag.
+        var stopTimes = _shown.Where(e => e.Kind is CrashKind.BlueScreen or CrashKind.SuddenReset).Select(e => e.Time).ToList();
+        (int B, int A) Around(DateTime t) => (stopTimes.Count(x => x >= t.AddDays(-ChangeCorrelation.WindowDays) && x < t),
+                                              stopTimes.Count(x => x > t && x <= t.AddDays(ChangeCorrelation.WindowDays)));
+        ColWhen.Text = Loc.T("Date", "Tarih");
+        ColKind.Text = Loc.T("Kind", "Tür");
+        ColName.Text = Loc.T("What was installed", "Ne kuruldu");
+        ColAround.Text = Loc.T("Crashes 2 wk before → after", "Çökme: 2 hf önce → sonra");
         ChangesList.ItemsSource = changes.OrderByDescending(c => c.Time).Select(c => new ChangeRow(
             c.Time.ToString("dd MMM yyyy"),
             c.Kind == ChangeKind.Driver ? Loc.T("Driver", "Sürücü") : Loc.T("Update", "Güncelleme"),
             c.Name,
             linked.TryGetValue(c, out var s)
                 ? Loc.T($"Crashes {s.RateRatio:0.#}× more frequent after this ({s.Before} → {s.After} in two weeks)", $"Bundan sonra çökmeler {s.RateRatio:0.#} kat sıklaştı (iki haftada {s.Before} → {s.After})")
-                : "")).ToList();
+                : "",
+            $"{Around(c.Time).B,2} → {Around(c.Time).A,-2}",
+            Loc.T("Blue screens and sudden resets in the 14 days before and after.", "Öncesindeki ve sonrasındaki 14 günde mavi ekran ve ani kapanmalar."))).ToList();
         var finding = Diagnosis.ChangeNotes(_linked).Concat(Diagnosis.ShiftNotes(shift)).FirstOrDefault();
         ChangesFinding.Visibility = finding is null ? Visibility.Collapsed : Visibility.Visible;
         ChangesFindingText.Text = finding ?? "";
