@@ -2,242 +2,509 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using Crashlens.Core;
 
 namespace Crashlens;
 
+/// <summary>
+/// A diagnostic instrument in four pages: Summary (the verdict, where the evidence points, every day on record,
+/// the reasoning), Events, Hardware and Changes. "Simple" speaks everyday words; "Technical" shows codes,
+/// drivers and all of the reasoning. Everything else is in the rail's Options menu.
+/// </summary>
 public partial class MainWindow : Window
 {
     public bool AllowClose { get; set; }
 
-    /// <summary>A list row. Kind is told by icon and text, not by colour alone (WCAG 1.4.1).</summary>
-    private sealed record Row(CrashEvent Event, string Title, string When, string Glyph, Brush Tint)
+    /// <summary>Raised when closing the window only hid it: Crashlens goes on in the tray.</summary>
+    public event Action? HiddenToTray;
+
+    private sealed record NavEntry(string Glyph, string Label, string Status, Visibility LabelVisibility);
+    private sealed record Row(CrashEvent Event, string Title, string Sub, string When, Brush Tint)
     {
-        public string Spoken => $"{Title}, {When}";
+        public string Spoken => Sub.Length > 0 ? $"{Title}, {Sub}, {When}" : $"{Title}, {When}";
+        public Visibility SubVisibility => Sub.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private sealed record HwRow(string Glyph, string Part, string State, Brush Tint, string Text);
+    private sealed record ChangeRow(string When, string Kind, string Name, string Flag)
+    {
+        public Visibility FlagVisibility => Flag.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private IReadOnlyList<WeekBucket> _weeks = [];
+    private Snapshot? _real, _current;
+    private bool _demo, _showWarnings, _technical, _allReasons, _narrowEvents, _railCollapsed;
+    private Verdict? _verdict;
+    private IReadOnlyList<string> _notes = [];
+    private IReadOnlyList<CrashEvent> _shown = [];
+    private IReadOnlyList<ChangeSuspect> _linked = [];
+    private DateTime _historyStart;
+    private Brush _tint = Green;
 
-    private static readonly Brush Red = Frozen(Color.FromRgb(0xE5, 0x48, 0x3D));
-    private static readonly Brush Amber = Frozen(Color.FromRgb(0xE0, 0x9B, 0x2D));
-    private static readonly Brush Violet = Frozen(Color.FromRgb(0x8A, 0x6C, 0xE0));
-    private static readonly Brush Green = Frozen(Color.FromRgb(0x3F, 0xA8, 0x5C));
+    private static readonly Brush Red = Frozen(0xF0, 0x58, 0x4C);
+    private static readonly Brush Amber = Frozen(0xE9, 0xA2, 0x3B);
+    private static readonly Brush Green = Frozen(0x4F, 0xD1, 0xB5);
+    private static readonly Brush Muted = Frozen(0x5E, 0x6A, 0x70);
+    private static readonly Brush HairBrush = Frozen(0x25, 0x2D, 0x32);
+    private static readonly Brush CellEmpty = Frozen(0x1E, 0x25, 0x29);
+    private static readonly Brush Ink2 = Frozen(0xA3, 0xAE, 0xB4);
+    private static readonly Brush Ink3 = Frozen(0x76, 0x83, 0x8A);
+    private static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
 
     public MainWindow()
     {
         InitializeComponent();
-        Subtitle.Text = Loc.T("Reading the Windows log…", "Windows günlüğü okunuyor…");
+        _technical = SeenStore.Load(SeenStore.DefaultPath).Technical;
+        ModeLabel.Text = Loc.T("Language", "Anlatım");
+        ModePlain.Content = Loc.T("Simple", "Basit");
+        ModeTech.Content = Loc.T("Technical", "Teknik");
+        ModePlain.ToolTip = Loc.T("Everyday words.", "Gündelik dil.");
+        ModeTech.ToolTip = Loc.T("Stop codes, drivers, evidence and all of the reasoning.", "Durdurma kodları, sürücüler, kanıt ve tüm gerekçeler.");
+        (_technical ? ModeTech : ModePlain).IsChecked = true;
+        MoreLabel.Text = Loc.T("Options", "Seçenekler");
+        LastRead.Text = Loc.T("reading…", "okunuyor…");
+        RefreshButton.ToolTip = Loc.T("Read again (F5)", "Yeniden oku (F5)");
+        AutomationProperties.SetName(RefreshButton, Loc.T("Refresh", "Yenile"));
+
+        StepLabel.Text = Loc.T("First step", "İlk adım");
+        Tried.Content = Loc.T("I tried this", "Bunu denedim");
+        Tried.ToolTip = Loc.T("Crashlens will compare the crashes after today with the same time before.", "Crashlens bugünden sonraki çökmeleri önceki aynı süreyle karşılaştırır.");
+        ExportButton.Content = Loc.T("Save report", "Raporu kaydet");
+        ExportButton.ToolTip = Loc.T("A text file for a forum or a repair shop. Your user name and PC name are left out.", "Forum ya da teknik servis için metin dosyası. Kullanıcı adın ve bilgisayar adın yazılmaz.");
+        CausesTitle.Text = Loc.T("Where the evidence points", "Kanıtlar nereyi gösteriyor");
+        CausesNote.Text = Loc.T("Share of the last 30 days' evidence. A weighting of what was recorded, not a probability.",
+                                "Son 30 günün kanıtlarındaki pay. Kaydedilenlerin ağırlığıdır, olasılık değil.");
+        ReadoutTitle.Text = Loc.T("Last 30 days", "Son 30 gün");
+        HeatTitle.Text = Loc.T("Every day on record", "Kayıttaki her gün");
+        WhyTitle.Text = Loc.T("Why Crashlens thinks so", "Crashlens neden böyle düşünüyor");
+        DemoText.Text = Loc.T("Example data — not your PC.", "Örnek veri — senin bilgisayarın değil.");
+        DemoBack.Content = Loc.T("Back to my PC", "Bilgisayarıma dön");
+
+        EventsTitle.Text = Loc.T("Events", "Olaylar");
+        EventsLede.Text = Loc.T("Every stop Windows recorded, newest first. Pick one to see what it means.", "Windows'un kaydettiği her kapanma, en yenisi üstte. Ne anlama geldiğini görmek için birini seç.");
+        EmptyText.Text = Loc.T("Windows has no blue screens, sudden resets or hardware errors on record.", "Windows'ta kayıtlı mavi ekran, ani kapanma ya da donanım hatası yok.");
+        DemoButton.Content = Loc.T("See an example", "Örnek göster");
+        Back.Content = "←  " + Loc.T("All events", "Tüm olaylar");
+        DCauseLabel.Text = Loc.T("Likely cause", "Olası neden");
         DMeaningLabel.Text = Loc.T("What it means", "Ne anlama gelir");
         DAdviceLabel.Text = Loc.T("What to try", "Ne denenmeli");
-        DCauseLabel.Text = Loc.T("Likely cause, from the crash dump", "Olası neden (döküm dosyasından)");
         DTechLabel.Text = Loc.T("Technical details", "Teknik ayrıntılar");
-        FirstStepLabel.Text = Loc.T("First step:", "İlk adım:");
-        Why.Header = Loc.T("Why Crashlens thinks so", "Crashlens neden böyle düşünüyor");
-        TimelineLabel.Text = Loc.T("Unplanned stops per week", "Haftalık plansız kapanmalar");
-        Legend.Children.Add(LegendItem(Red, Loc.T("Blue screen", "Mavi ekran")));
-        Legend.Children.Add(LegendItem(Amber, Loc.T("Sudden reset", "Ani kapanma")));
-        Legend.Children.Add(LegendItem(Violet, Loc.T("Other", "Diğer")));
-        AutoStart.Content = Loc.T("Start with Windows and warn me after a crash", "Windows ile başlat, çökmeden sonra beni uyar");
-        Refresh.Content = Loc.T("Refresh", "Yenile");
         DDump.Content = Loc.T("Show crash dump", "Döküm dosyasını göster");
-        AutoStart.IsChecked = Autostart.IsOn;
-        Detail.Visibility = Visibility.Hidden;
+        DDevices.Content = Loc.T("Open Device Manager", "Aygıt Yöneticisi'ni aç");
+        DDevices.ToolTip = Loc.T("Find the device there › Properties › Driver › Roll Back Driver or Update Driver.", "Cihazı orada bul › Özellikler › Sürücü › Sürücüyü Geri Al ya da Sürücüyü Güncelleştir.");
+        DetailBox.Visibility = Visibility.Hidden;
+
+        HardwareTitle.Text = Loc.T("Hardware", "Donanım");
+        HardwareLede.Text = Loc.T("What each part of the PC reported in the last 30 days. Errors the hardware corrected itself are early warnings.",
+                                  "Bilgisayarın her parçasının son 30 günde bildirdikleri. Donanımın kendi düzelttiği hatalar erken uyarıdır.");
+        ChangesTitle.Text = Loc.T("Changes", "Değişiklikler");
+        ChangesLede.Text = Loc.T("Drivers and Windows updates installed while the record runs. A change is flagged only when crashes became clearly more frequent after it.",
+                                 "Kayıt süresince kurulan sürücüler ve Windows güncellemeleri. Bir değişiklik yalnızca sonrasında çökmeler belirgin biçimde sıklaştıysa işaretlenir.");
+
+        BuildNav();
+        Nav.SelectedIndex = 0;
+        KeyDown += OnKey;
     }
 
-    public void Show(IReadOnlyList<CrashEvent> events, IReadOnlyList<ChangeEvent> changes, DateTime historyStart)
+    private void OnKey(object sender, KeyEventArgs e)
     {
-        var sorted = events.OrderByDescending(e => e.Time).ToList();
-        var now = DateTime.Now;
-        var linked = ChangeCorrelation.Find(sorted, changes, historyStart, now);
-        Notes.ItemsSource = Diagnosis.Explain(sorted, now).Concat(Diagnosis.ChangeNotes(linked)).ToList();
-        ShowVerdict(Summary.Decide(sorted, now));
-        ShowTiles(sorted, now);
-        _weeks = Summary.Weekly(sorted, historyStart, now);
-        DrawTimeline();
-        // Say how far back the record goes: the System log is a ring and often holds much less than 6 months.
-        string since = historyStart.ToString("d MMMM yyyy");
-        Subtitle.Text = sorted.Count == 0
-            ? Loc.T($"No crashes since {since} (as far back as Windows keeps records).", $"{since} tarihinden beri çökme yok (Windows'un kaydı bu tarihe kadar gidiyor).")
-            : Loc.T($"{sorted.Count} unplanned stops since {since} (as far back as Windows keeps records)", $"{since} tarihinden beri {sorted.Count} plansız kapanma (Windows'un kaydı bu tarihe kadar gidiyor)");
-        List.ItemsSource = sorted.Select(ToRow).ToList();
-        int locked = EventSource.LockedDumps;
-        Unlock.Visibility = locked > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Unlock.Content = Loc.T($"Read {locked} locked crash dump{(locked == 1 ? "" : "s")} (admin)", $"Kilitli {locked} döküm dosyasını oku (yönetici)");
-        Unlock.ToolTip = Loc.T("Windows lets only administrators open these. Crashlens copies them once to your own AppData folder and reads them there; nothing leaves this PC.",
-                               "Windows bunları yalnızca yöneticilere açıyor. Crashlens onları bir kez kendi AppData klasörüne kopyalayıp orada okur; hiçbir şey bu bilgisayardan çıkmaz.");
-        if (sorted.Count > 0) List.SelectedIndex = 0;
+        if (e.Key == Key.F5) OnRefresh(this, e);
+        else if (e.Key is Key.Escape or Key.BrowserBack && _narrowEvents && Back.IsVisible) OnBack(this, e);
     }
 
-    private static Row ToRow(CrashEvent e)
-    {
-        string title = e.BugCheckCode is { } c
-            ? $"{Loc.KindName(e.Kind)} · {BugCheckCatalog.NameOf(c)}"
-            : Loc.KindName(e.Kind);
-        return new Row(e, title, e.Time.ToString("dddd, d MMMM yyyy · HH:mm"), GlyphOf(e.Kind), TintOf(e.Kind));
-    }
+    // ---- navigation ----
 
-    // Segoe Fluent Icons: error badge, lightning, power button, warning.
-    private static string GlyphOf(CrashKind k) => k switch
+    private void BuildNav()
     {
-        CrashKind.BlueScreen => "\uEA39", CrashKind.SuddenReset => "\uE945", CrashKind.PowerButton => "\uE7E8", _ => "\uE7BA",
-    };
-
-    private static Brush TintOf(CrashKind k) => k switch
-    {
-        CrashKind.BlueScreen => Red, CrashKind.SuddenReset => Amber, _ => Violet,
-    };
-
-    private void ShowVerdict(Verdict v)
-    {
-        VerdictHeadline.Text = v.Headline;
-        FirstStep.Text = v.FirstStep;
-        (VerdictIcon.Text, var tint) = v.Level switch
+        int sel = Math.Max(0, Nav.SelectedIndex);
+        var label = _railCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        int stops = _shown.Count(e => e.IsStop), warn = _shown.Count(e => !e.IsStop);
+        int hw = _shown.Count(e => e.Time >= DateTime.Now.AddDays(-Summary.RecentDays) && e.Kind is CrashKind.HardwareError or CrashKind.GpuReset or CrashKind.DiskError);
+        Nav.ItemsSource = new[]
         {
-            VerdictLevel.Calm => ("\uE73E", Green),
-            VerdictLevel.Warning => ("\uE7BA", Amber),
-            _ => ("\uEA39", Red),
+            new NavEntry("", Loc.T("Summary", "Özet"), "", label),
+            new NavEntry("", Loc.T("Events", "Olaylar"), _current is null ? "" : $"{stops + warn}", label),
+            new NavEntry("", Loc.T("Hardware", "Donanım"), _current is null || hw == 0 ? "" : $"{hw}", label),
+            new NavEntry("", Loc.T("Changes", "Değişiklikler"), _current is null ? "" : $"{_current.Changes.Count}", label),
         };
-        VerdictIcon.Foreground = VerdictStrip.Background = tint;
-        AutomationProperties.SetName(VerdictHeadline, v.Headline);
+        Nav.SelectedIndex = sel;
     }
 
-    private void ShowTiles(IReadOnlyList<CrashEvent> events, DateTime now)
+    private void OnNavigate(object sender, SelectionChangedEventArgs e)
     {
-        var recent = events.Where(e => e.Time >= now.AddDays(-30)).ToList();
-        Tiles.Children.Clear();
-        foreach (var (kind, label) in new[]
+        int i = Nav.SelectedIndex;
+        if (i < 0) return;
+        PageSummary.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PageEvents.Visibility = i == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PageHardware.Visibility = i == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PageChanges.Visibility = i == 3 ? Visibility.Visible : Visibility.Collapsed;
+        if (i == 0) DrawHeat();
+    }
+
+    // ---- data ----
+
+    /// <summary>Shows a fresh read of this PC (ignored while the example is on screen; it is kept for "Back to my PC").</summary>
+    public void ShowSnapshot(Snapshot snap)
+    {
+        _real = snap;
+        if (!_demo) Render(snap);
+    }
+
+    private void Render(Snapshot snap)
+    {
+        _current = snap;
+        var sorted = snap.Events.OrderByDescending(e => e.Time).ToList();
+        var now = DateTime.Now;
+        _shown = sorted;
+        _historyStart = snap.HistoryStart;
+        _linked = ChangeCorrelation.Find(sorted, snap.Changes, snap.HistoryStart, now);
+        var notes = Diagnosis.Explain(sorted, now, snap.MemoryTests).Concat(Diagnosis.ChangeNotes(_linked)).ToList();
+        var shift = _linked.Count == 0 ? RateShiftDetector.Find(sorted, snap.HistoryStart, now) : null;
+        notes.AddRange(Diagnosis.ShiftNotes(shift));
+        int locked = _demo ? 0 : EventSource.LockedDumps;
+        if (locked > 0 && Autostart.IsPackaged)
+            notes.Add(Loc.T($"Windows locks {locked} newer crash dump(s) to administrators. Their stop codes still come from the log, but the driver at fault cannot be read from them.",
+                            $"Windows {locked} yeni döküm dosyasını yöneticilere kilitliyor. Durdurma kodları yine günlükten okunuyor ama suçlu sürücü bu dosyalardan okunamıyor."));
+        _notes = notes;
+        _verdict = Summary.Decide(sorted, now, snap.MemoryTests);
+
+        ShowVerdict(_verdict, sorted.Count(e => e.IsStop && e.Time >= now.AddDays(-Summary.RecentDays)));
+        ShowAttempt();
+        ShowCauses(Causes.Split(sorted, now, snap.MemoryTests));
+        ShowReadouts(sorted, now);
+        DrawHeat();
+        ShowReasons();
+        ShowLists();
+        ShowHardware(sorted, now, snap.MemoryTests);
+        ShowChanges(snap.Changes, shift);
+        BuildNav();
+
+        LastRead.Text = _demo ? Loc.T("example data", "örnek veri") : Loc.T($"read {DateTime.Now:HH:mm}", $"okundu {DateTime.Now:HH:mm}");
+        DemoBanner.Visibility = _demo ? Visibility.Visible : Visibility.Collapsed;
+        HeatNote.Text = Loc.T($"Windows keeps records back to {snap.HistoryStart:d MMMM yyyy}. Each square is a day; the darker, the more stops.",
+                              $"Windows'un kayıtları {snap.HistoryStart:d MMMM yyyy} tarihine kadar gidiyor. Her kare bir gün; koyulaştıkça kapanma artar.");
+    }
+
+    // ---- summary: the verdict ----
+
+    private void ShowVerdict(Verdict v, int stops30)
+    {
+        _tint = v.Level switch { VerdictLevel.Calm => Green, VerdictLevel.Warning => Amber, _ => Red };
+        Headline.Text = v.Headline;
+        FirstStep.Text = v.FirstStep;
+        StepLabel.Text = v.Level == VerdictLevel.Calm ? Loc.T("Nothing to do", "Yapılacak bir şey yok") : Loc.T("First step", "İlk adım");
+        Tried.Visibility = v.Level != VerdictLevel.Calm && !_demo ? Visibility.Visible : Visibility.Collapsed;
+
+        int level = v.Confidence switch { Confidence.Strong => 3, Confidence.Moderate => 2, Confidence.Weak => 1, _ => 0 };
+        EvidenceBar.Children.Clear();
+        for (int i = 1; i <= 3; i++)
+            EvidenceBar.Children.Add(new Rectangle { Width = 26, Height = 5, RadiusX = 1, RadiusY = 1, Margin = new Thickness(0, 0, 4, 0), Fill = i <= level ? _tint : HairBrush });
+        EvidenceText.Text = v.Confidence is { } c
+            ? $"{Summary.ConfidenceName(c)} · {Loc.T("last 30 days", "son 30 gün")}"
+            : Loc.T("Based on the last 30 days", "Son 30 güne göre");
+        EvidenceBar.Visibility = level > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        GaugeValue.Text = stops30.ToString();
+        GaugeValue.Foreground = stops30 == 0 ? Green : _tint;
+        GaugeCaption.Text = Loc.T("stops · 30 days", "kapanma · 30 gün"); GaugeCaption.FontSize = 10.5; GaugeCaption.MaxWidth = 80;
+        DrawGauge(level / 3.0);
+        AutomationProperties.SetName(Headline, $"{v.Headline}. {EvidenceText.Text}");
+    }
+
+    /// <summary>The lens: a graduated ring, an arc as long as the evidence is strong, the 30-day count in the middle.</summary>
+    private void DrawGauge(double strength)
+    {
+        Gauge.Children.Clear();
+        const double c = 75, r = 68, start = 135, sweep = 270;
+        for (int i = 0; i <= 54; i++)
         {
-            (CrashKind.BlueScreen, Loc.T("Blue screens", "Mavi ekran")),
-            (CrashKind.SuddenReset, Loc.T("Sudden resets", "Ani kapanma")),
-            (CrashKind.PowerButton, Loc.T("Forced power-offs", "Zorla kapatma")),
-            (CrashKind.HardwareError, Loc.T("Hardware errors", "Donanım hatası")),
-        })
-        {
-            int n = recent.Count(e => e.Kind == kind);
-            var number = new TextBlock { Text = n.ToString(), FontSize = 26, FontWeight = FontWeights.SemiBold };
-            var caption = new TextBlock { Text = label, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis };
-            caption.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            var head = new StackPanel { Orientation = Orientation.Horizontal };
-            head.Children.Add(new TextBlock
+            double a = (start + sweep * i / 54.0) * Math.PI / 180;
+            bool major = i % 9 == 0;
+            double r1 = major ? r - 9 : r - 5;
+            Gauge.Children.Add(new Line
             {
-                Text = GlyphOf(kind), Foreground = TintOf(kind), FontSize = 14, Margin = new Thickness(0, 0, 6, 0),
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), VerticalAlignment = VerticalAlignment.Center,
+                X1 = c + Math.Cos(a) * r1, Y1 = c + Math.Sin(a) * r1, X2 = c + Math.Cos(a) * r, Y2 = c + Math.Sin(a) * r,
+                Stroke = major ? Ink3 : HairBrush, StrokeThickness = major ? 1.4 : 1,
             });
-            head.Children.Add(caption);
-            var body = new StackPanel();
-            body.Children.Add(head);
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(number);
-            var period = new TextBlock { Text = Loc.T("last 30 days", "son 30 gün"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6, 0, 0, 6) };
-            period.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-            row.Children.Add(period);
-            body.Children.Add(row);
-            var tile = new Border { Child = body, Style = (Style)FindResource("Tile") };
-            AutomationProperties.SetName(tile, Loc.T($"{label} in the last 30 days: {n}", $"Son 30 günde {label.ToLower(new System.Globalization.CultureInfo("tr-TR"))}: {n}"));
-            Tiles.Children.Add(tile);
         }
-        Tiles.ToolTip = Loc.T("Last 30 days", "Son 30 gün");
+        Gauge.Children.Add(Arc(c, r - 16, start, sweep, HairBrush, 5));
+        if (strength > 0) Gauge.Children.Add(Arc(c, r - 16, start, sweep * strength, _tint, 5));
+        var inner = new Ellipse { Width = 2 * (r - 26), Height = 2 * (r - 26), Stroke = HairBrush, StrokeThickness = 1 };
+        Canvas.SetLeft(inner, c - (r - 26)); Canvas.SetTop(inner, c - (r - 26));
+        Gauge.Children.Add(inner);
     }
 
-    private void OnTimelineSize(object sender, SizeChangedEventArgs e) => DrawTimeline();
-
-    /// <summary>Stacked weekly bars; month names under the first week of each month; a tooltip per week.</summary>
-    private void DrawTimeline()
+    private static System.Windows.Shapes.Path Arc(double c, double r, double fromDeg, double sweepDeg, Brush stroke, double thickness)
     {
-        Timeline.Children.Clear();
-        double w = Timeline.ActualWidth, h = Timeline.ActualHeight;
-        if (_weeks.Count == 0 || w <= 0) return;
-        const double axis = 18;
-        int max = Math.Max(1, _weeks.Max(x => x.Total));
-        double slot = w / _weeks.Count, bar = Math.Max(3, Math.Min(22, slot * 0.62)), plot = h - axis;
-        string? lastMonth = null;
-        for (int i = 0; i < _weeks.Count; i++)
-        {
-            var wk = _weeks[i];
-            double x = i * slot + (slot - bar) / 2, y = plot;
-            foreach (var (n, brush) in new[] { (wk.BlueScreens, Red), (wk.Resets, Amber), (wk.Other, Violet) })
-            {
-                if (n == 0) continue;
-                double bh = n / (double)max * (plot - 4);
-                y -= bh;
-                var r = new System.Windows.Shapes.Rectangle { Width = bar, Height = Math.Max(1, bh - 1), Fill = brush, RadiusX = 2, RadiusY = 2 };
-                Canvas.SetLeft(r, x); Canvas.SetTop(r, y);
-                Timeline.Children.Add(r);
-            }
-            if (wk.Total == 0)
-            {
-                var stub = new System.Windows.Shapes.Rectangle { Width = bar, Height = 2, RadiusX = 1, RadiusY = 1 };
-                stub.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "ControlStrongStrokeColorDisabledBrush");
-                Canvas.SetLeft(stub, x); Canvas.SetTop(stub, plot - 2);
-                Timeline.Children.Add(stub);
-            }
-            // Full-height hit area so every week has a tooltip, including empty ones.
-            var hit = new System.Windows.Shapes.Rectangle
-            {
-                Width = slot, Height = plot, Fill = Brushes.Transparent,
-                ToolTip = $"{wk.Start:d MMM} – {wk.Start.AddDays(6):d MMM}\n" +
-                          Loc.T($"{wk.BlueScreens} blue screen(s), {wk.Resets} sudden reset(s), {wk.Other} other",
-                                $"{wk.BlueScreens} mavi ekran, {wk.Resets} ani kapanma, {wk.Other} diğer"),
-            };
-            Canvas.SetLeft(hit, i * slot);
-            Timeline.Children.Add(hit);
+        double a0 = fromDeg * Math.PI / 180, a1 = (fromDeg + sweepDeg) * Math.PI / 180;
+        var fig = new PathFigure { StartPoint = new Point(c + Math.Cos(a0) * r, c + Math.Sin(a0) * r) };
+        fig.Segments.Add(new ArcSegment(new Point(c + Math.Cos(a1) * r, c + Math.Sin(a1) * r), new Size(r, r), 0, sweepDeg > 180, SweepDirection.Clockwise, true));
+        return new System.Windows.Shapes.Path { Data = new PathGeometry([fig]), Stroke = stroke, StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+    }
 
-            string month = wk.Start.AddDays(3).ToString("MMM");
-            if (month != lastMonth && slot * (_weeks.Count - i) > 24)
+    private void ShowAttempt()
+    {
+        var last = _demo ? null : SeenStore.Load(SeenStore.DefaultPath).Attempts.LastOrDefault();
+        AttemptText.Visibility = last is null ? Visibility.Collapsed : Visibility.Visible;
+        if (last is not null) AttemptText.Text = AttemptResult.Of(last, _shown, _historyStart, DateTime.Now).Text;
+    }
+
+    private void OnTried(object sender, RoutedEventArgs args)
+    {
+        if (_verdict is null || _demo) return;
+        var store = SeenStore.Load(SeenStore.DefaultPath);
+        store.Attempts.Add(new Attempt(DateTime.Now, _verdict.FirstStep.Length > 90 ? _verdict.FirstStep[..90].TrimEnd() + "…" : _verdict.FirstStep));
+        if (store.Attempts.Count > 20) store.Attempts.RemoveAt(0);
+        try { store.Save(SeenStore.DefaultPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("Attempt not saved: " + e.Message); }
+        ShowAttempt();
+    }
+
+    // ---- summary: evidence, figures, days, reasons ----
+
+    private void ShowCauses(IReadOnlyList<CauseShare> split)
+    {
+        CausesList.Children.Clear();
+        if (split.Count == 0)
+        {
+            CausesList.Children.Add(new TextBlock { Text = Loc.T("Nothing recorded to weigh.", "Tartılacak bir kayıt yok."), Foreground = Ink2, FontSize = 13.5 });
+            return;
+        }
+        for (int i = 0; i < Math.Min(5, split.Count); i++)
+        {
+            var s = split[i];
+            var g = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(138) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+            var name = new TextBlock { Text = Causes.Name(s.Kind), FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center, Foreground = i == 0 ? Brushes.White : Ink2 };
+            var track = new Grid { Height = 6, VerticalAlignment = VerticalAlignment.Center };
+            track.Children.Add(new Rectangle { Fill = HairBrush, RadiusX = 1, RadiusY = 1 });
+            var fill = new Rectangle { Fill = i == 0 ? Green : Ink3, RadiusX = 1, RadiusY = 1, HorizontalAlignment = HorizontalAlignment.Left };
+            track.Children.Add(fill);
+            track.SizeChanged += (_, e) => fill.Width = Math.Max(3, e.NewSize.Width * s.Share);
+            var pct = new TextBlock { Text = $"{s.Share * 100:0}%", FontFamily = Mono, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = i == 0 ? Brushes.White : Ink2 };
+            Grid.SetColumn(track, 1); Grid.SetColumn(pct, 2);
+            g.Children.Add(name); g.Children.Add(track); g.Children.Add(pct);
+            if (_technical) g.ToolTip = Loc.T($"{s.Signals} signal(s)", $"{s.Signals} işaret");
+            AutomationProperties.SetName(g, $"{Causes.Name(s.Kind)} {s.Share * 100:0}%");
+            CausesList.Children.Add(g);
+        }
+    }
+
+    private void ShowReadouts(IReadOnlyList<CrashEvent> events, DateTime now)
+    {
+        var recent = events.Where(e => e.Time >= now.AddDays(-Summary.RecentDays)).ToList();
+        Readouts.Children.Clear();
+        var items = new[]
+        {
+            (CrashKind.BlueScreen, Loc.T("Blue screens", "Mavi ekran"), Red),
+            (CrashKind.SuddenReset, Loc.T("Sudden resets", "Ani kapanma"), Amber),
+            (CrashKind.PowerButton, Loc.T("Forced power-offs", "Zorla kapatma"), Amber),
+            (CrashKind.HardwareError, Loc.T("Hardware errors", "Donanım hatası"), Red),
+            (CrashKind.GpuReset, Loc.T("Graphics resets", "Ekran kartı sıfırlama"), Muted),
+            (CrashKind.DiskError, Loc.T("Disk errors", "Disk hatası"), Muted),
+        };
+        for (int i = 0; i < items.Length; i++)
+        {
+            var (kind, label, tint) = items[i];
+            int n = recent.Count(e => e.Kind == kind);
+            bool right = i % 3 != 2;
+            var cell = new Border { BorderBrush = HairBrush, BorderThickness = new Thickness(0, 1, right ? 1 : 0, 0), Padding = new Thickness(20, 14, 12, 14) };
+            var p = new StackPanel();
+            var head = new StackPanel { Orientation = Orientation.Horizontal };
+            head.Children.Add(new Rectangle { Width = 6, Height = 6, Fill = n > 0 ? tint : HairBrush, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+            head.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Ink3, TextTrimming = TextTrimming.CharacterEllipsis });
+            p.Children.Add(head);
+            p.Children.Add(new TextBlock { Text = n.ToString(), FontFamily = Mono, FontSize = 28, Margin = new Thickness(0, 6, 0, 0), Foreground = n > 0 ? Brushes.White : Ink3 });
+            cell.Child = p;
+            AutomationProperties.SetName(cell, $"{label}: {n}");
+            Readouts.Children.Add(cell);
+        }
+    }
+
+    private void OnHeatSize(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) DrawHeat();
+    }
+
+    /// <summary>
+    /// A calendar of every day on record: weeks across, Monday to Sunday down. A square darkens with the stops
+    /// that day; a day with only warnings gets a small dot; a day after which crashes rose gets an accent outline.
+    /// </summary>
+    private void DrawHeat()
+    {
+        Heatmap.Children.Clear();
+        HeatLegend.Children.Clear();
+        double w = Heatmap.ActualWidth;
+        if (w <= 0 || _current is null) return;
+
+        var first = _historyStart.Date.AddDays(-(((int)_historyStart.DayOfWeek + 6) % 7));
+        var today = DateTime.Today;
+        int weeks = (int)((today - first).TotalDays / 7) + 1;
+        const double labelW = 34, top = 18, gap = 3;
+        double cell = Math.Clamp((w - labelW) / weeks - gap, 6, 26);
+        Heatmap.Height = top + 7 * (cell + gap) + 2;
+        var stops = _shown.Where(e => e.IsStop).GroupBy(e => e.Time.Date).ToDictionary(g => g.Key, g => g.ToList());
+        var warns = _shown.Where(e => !e.IsStop).GroupBy(e => e.Time.Date).ToDictionary(g => g.Key, g => g.Count());
+        var linked = _linked.Select(s => s.Day.Date).ToHashSet();
+        var color = ((SolidColorBrush)Red).Color;
+
+        string[] days = Loc.IsTurkish ? ["Pzt", "", "Çar", "", "Cum", "", ""] : ["Mon", "", "Wed", "", "Fri", "", ""];
+        for (int d = 0; d < 7; d++)
+            if (days[d].Length > 0)
             {
-                var label = new TextBlock { Text = month, FontSize = 11.5 };
-                label.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-                Canvas.SetLeft(label, i * slot); Canvas.SetTop(label, plot + 3);
-                Timeline.Children.Add(label);
+                var t = new TextBlock { Text = days[d], FontSize = 10.5, Foreground = Ink3 };
+                Canvas.SetLeft(t, 0); Canvas.SetTop(t, top + d * (cell + gap) + cell / 2 - 7);
+                Heatmap.Children.Add(t);
+            }
+
+        string? lastMonth = null;
+        for (int wk = 0; wk < weeks; wk++)
+        {
+            double x = labelW + wk * (cell + gap);
+            var monday = first.AddDays(wk * 7);
+            string month = monday.AddDays(3).ToString("MMM");
+            if (month != lastMonth && x + 40 < w)
+            {
+                var m = new TextBlock { Text = month, FontSize = 10.5, Foreground = Ink3 };
+                Canvas.SetLeft(m, x); Canvas.SetTop(m, 0);
+                Heatmap.Children.Add(m);
                 lastMonth = month;
             }
+            for (int d = 0; d < 7; d++)
+            {
+                var day = monday.AddDays(d);
+                if (day > today) break;
+                bool before = day < _historyStart.Date;
+                int n = stops.TryGetValue(day, out var list) ? list.Count : 0;
+                Brush fill = before ? Brushes.Transparent
+                    : n == 0 ? CellEmpty
+                    : new SolidColorBrush(Color.FromArgb((byte)(n == 1 ? 0x80 : n == 2 ? 0xC0 : 0xFF), color.R, color.G, color.B));
+                var r = new Rectangle { Width = cell, Height = cell, RadiusX = 2, RadiusY = 2, Fill = fill };
+                if (linked.Contains(day)) { r.Stroke = Green; r.StrokeThickness = 1.5; }
+                string tip = $"{day:ddd d MMM yyyy}";
+                if (n > 0) tip += "\n" + string.Join("\n", list!.Select(e => e.BugCheckCode is { } c ? $"{Loc.KindName(e.Kind)} · {BugCheckCatalog.NameOf(c)}" : Loc.KindName(e.Kind)));
+                if (warns.TryGetValue(day, out int wn)) tip += "\n" + Loc.T($"{wn} warning(s)", $"{wn} uyarı");
+                if (linked.Contains(day)) tip += "\n" + Loc.T("Installed that day; crashes rose after it.", "O gün kuruldu; sonrasında çökmeler arttı.");
+                if (before) tip = Loc.T("Before the record starts", "Kayıt başlamadan önce");
+                r.ToolTip = tip;
+                double y = top + d * (cell + gap);
+                Canvas.SetLeft(r, x); Canvas.SetTop(r, y);
+                Heatmap.Children.Add(r);
+                if (n == 0 && !before && wn > 0)
+                {
+                    var dot = new Ellipse { Width = 3, Height = 3, Fill = Ink3, IsHitTestVisible = false };
+                    Canvas.SetLeft(dot, x + cell / 2 - 1.5); Canvas.SetTop(dot, y + cell / 2 - 1.5);
+                    Heatmap.Children.Add(dot);
+                }
+            }
         }
-        var peak = new TextBlock { Text = Loc.T($"max {max}", $"en çok {max}"), FontSize = 11 };
-        peak.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
-        Canvas.SetRight(peak, 0); Canvas.SetTop(peak, -2);
-        Timeline.Children.Add(peak);
-        AutomationProperties.SetName(Timeline, Loc.T(
-            $"Weekly timeline, {_weeks.Count} weeks, highest week {max} stops.",
-            $"Haftalık zaman çizelgesi, {_weeks.Count} hafta, en yoğun haftada {max} kapanma."));
+        AutomationProperties.SetName(Heatmap, Loc.T($"Calendar of {weeks} weeks; {stops.Count} days with stops.", $"{weeks} haftalık takvim; {stops.Count} gün kapanma var."));
+
+        HeatLegend.Children.Add(new TextBlock { Text = Loc.T("less", "az"), FontSize = 10.5, Foreground = Ink3, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+        foreach (byte a in new byte[] { 0, 0x80, 0xC0, 0xFF })
+            HeatLegend.Children.Add(new Rectangle { Width = 10, Height = 10, RadiusX = 2, RadiusY = 2, Margin = new Thickness(0, 0, 3, 0),
+                Fill = a == 0 ? CellEmpty : new SolidColorBrush(Color.FromArgb(a, color.R, color.G, color.B)) });
+        HeatLegend.Children.Add(new TextBlock { Text = Loc.T("more", "çok"), FontSize = 10.5, Foreground = Ink3, Margin = new Thickness(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
     }
 
-    private static StackPanel LegendItem(Brush b, string text)
+    private void ShowReasons()
     {
-        var p = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0) };
-        p.Children.Add(new System.Windows.Shapes.Rectangle { Width = 10, Height = 10, RadiusX = 2, RadiusY = 2, Fill = b, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
-        var t = new TextBlock { Text = text, FontSize = 12 };
-        t.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        p.Children.Add(t);
-        return p;
+        bool all = _technical || _allReasons || _notes.Count <= 3;
+        Reasons.ItemsSource = all ? _notes : _notes.Take(3).ToList();
+        MoreReasons.Visibility = _technical || _notes.Count <= 3 ? Visibility.Collapsed : Visibility.Visible;
+        MoreReasons.Content = _allReasons ? Loc.T("Show fewer", "Daha az göster") : Loc.T($"All reasons ({_notes.Count})", $"Tüm gerekçeler ({_notes.Count})");
     }
 
-    private void OnSelect(object sender, SelectionChangedEventArgs args)
+    private void OnMoreReasons(object sender, RoutedEventArgs e) { _allReasons = !_allReasons; ShowReasons(); }
+
+    // ---- events ----
+
+    private void ShowLists()
     {
-        if (List.SelectedItem is not Row row) { Detail.Visibility = Visibility.Hidden; return; }
+        var stops = _shown.Where(e => e.IsStop).ToList();
+        var warnings = _shown.Where(e => !e.IsStop).ToList();
+        FilterStops.Content = Loc.T($"Crashes  {stops.Count}", $"Çökmeler  {stops.Count}");
+        FilterWarnings.Content = Loc.T($"Warnings  {warnings.Count}", $"Uyarılar  {warnings.Count}");
+        FilterWarnings.ToolTip = Loc.T("Signs that did not stop the PC: corrected hardware errors, graphics resets, disk errors.",
+                                       "Bilgisayarı durdurmayan işaretler: düzeltilen donanım hataları, ekran kartı sıfırlamaları, disk hataları.");
+        var rows = (_showWarnings ? warnings : stops).Select(e => ToRow(e, _technical)).ToList();
+        Events.ItemsSource = rows;
+        Empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyText.Text = _shown.Count == 0
+            ? Loc.T("Windows has no blue screens, sudden resets or hardware errors on record.", "Windows'ta kayıtlı mavi ekran, ani kapanma ya da donanım hatası yok.")
+            : Loc.T("Nothing here.", "Burada bir şey yok.");
+        DemoButton.Visibility = _shown.Count == 0 && !_demo ? Visibility.Visible : Visibility.Collapsed;
+        if (!_narrowEvents && rows.Count > 0) Events.SelectedIndex = 0;
+        else if (rows.Count == 0) DetailBox.Visibility = _narrowEvents ? Visibility.Collapsed : Visibility.Hidden;
+    }
+
+    private void OnFilter(object sender, RoutedEventArgs e)
+    {
+        if (FilterWarnings is null || Events is null) return;
+        _showWarnings = FilterWarnings.IsChecked == true;
+        if (_current is not null) ShowLists();
+    }
+
+    /// <summary>Plain: what happened, in everyday words. Technical: the stop code, its hex value and the driver at fault.</summary>
+    private static Row ToRow(CrashEvent e, bool technical)
+    {
+        string sub;
+        if (technical)
+        {
+            var parts = new List<string>();
+            if (e.BugCheckCode is { } c) parts.Add($"{BugCheckCatalog.NameOf(c)} ({e.CodeText})");
+            if (e.Dump?.Prime is { } p) parts.Add($"{p.Module.Name} · {Report.SourceName(p.Source)}");
+            else if (e.Dump?.KernelOnly == true) parts.Add(Loc.T("no driver (Windows itself)", "sürücü yok (Windows'un kendisi)"));
+            if (e.Whea is { } w) parts.Add(Report.WheaText(w));
+            if (parts.Count == 0 && e.Detail is { } d) parts.Add(d);
+            sub = string.Join("  ·  ", parts);
+        }
+        else
+        {
+            sub = e.BugCheckCode is { } c && BugCheckCatalog.Find(c) is { } info ? info.Meaning.TrimEnd('.')
+                : e.Dump?.Prime is { } p ? Loc.T($"Points at {p.Module.Name}", $"{p.Module.Name} sürücüsünü gösteriyor")
+                : e.Kind switch
+                {
+                    CrashKind.SuddenReset => Loc.T("Turned off with no warning", "Uyarısız kapandı"),
+                    CrashKind.PowerButton => Loc.T("Power button held down", "Güç tuşuna basılı tutuldu"),
+                    CrashKind.GpuReset => Loc.T("Screen may have gone black for a moment", "Ekran bir an kararmış olabilir"),
+                    CrashKind.DiskError => Loc.T("A disk could not read or write", "Bir disk okuyamadı ya da yazamadı"),
+                    CrashKind.HardwareError => e.IsStop ? Loc.T("The hardware stopped the PC", "Donanım bilgisayarı durdurdu") : Loc.T("Fixed by the hardware itself", "Donanım kendisi düzeltti"),
+                    _ => "",
+                };
+        }
+        string when = e.Time.Year == DateTime.Now.Year ? e.Time.ToString("dd MMM  HH:mm") : e.Time.ToString("dd MMM yyyy");
+        Brush tint = e.Kind switch
+        {
+            CrashKind.BlueScreen => Red,
+            CrashKind.SuddenReset or CrashKind.PowerButton => Amber,
+            CrashKind.HardwareError when e.IsStop => Red,
+            _ => Muted,
+        };
+        return new Row(e, Loc.KindName(e.Kind), sub, when, tint);
+    }
+
+    private async void OnSelectEvent(object sender, SelectionChangedEventArgs args)
+    {
+        if (Events.SelectedItem is not Row row) return;
         var e = row.Event;
-        Detail.Visibility = Visibility.Visible;
-        DTitle.Text = row.Title;
-        DWhen.Text = row.When;
+        DTitle.Text = e.BugCheckCode is { } bc ? $"{row.Title} · {BugCheckCatalog.NameOf(bc)}" : row.Title;
+        DWhen.Text = e.Time.ToString("dddd, d MMMM yyyy · HH:mm");
 
         var info = e.BugCheckCode is { } c ? BugCheckCatalog.Find(c) : null;
         DMeaning.Text = info?.Meaning ?? (e.Kind == CrashKind.BlueScreen
             ? Loc.T("A stop code this app does not describe yet. Search the code online.", "Bu uygulamanın henüz tanımadığı bir durdurma kodu. Kodu internette arat.")
             : Loc.KindMeaning(e.Kind));
-        DAdvice.Text = info?.Advice ?? e.Kind switch
-        {
-            CrashKind.SuddenReset => Loc.T("If you did not press reset: check the PSU and power cable, and look for a freeze (RAM/CPU stability, temperatures).",
-                                           "Reset'e sen basmadıysan: PSU'yu ve güç kablosunu kontrol et; donmaya yol açan şeye bak (RAM/CPU kararlılığı, sıcaklık)."),
-            CrashKind.PowerButton => Loc.T("Nothing to fix by itself; if the PC had frozen first, treat it like a freeze.",
-                                           "Tek başına düzeltilecek bir şey yok; öncesinde donduysa donma gibi ele al."),
-            CrashKind.HardwareError => Loc.T("Reset BIOS to defaults, test RAM, check temperatures.", "BIOS'u varsayılana al, RAM'i test et, sıcaklıklara bak."),
-            _ => "",
-        };
-        DCause.Text = CauseText(e);
+        DAdvice.Text = info?.Advice ?? Loc.KindAdvice(e.Kind);
+        DCause.Text = CauseText(e, null);
         DCauseLabel.Visibility = DCause.Visibility = DCause.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        DAdviceLabel.Visibility = DAdvice.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DAdviceLabel.Visibility = DAdvice.Visibility = DAdvice.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DMeaningLabel.Visibility = DMeaning.Visibility = DMeaning.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var tech = new List<string>();
         if (e.BugCheckCode is { } code)
@@ -246,27 +513,50 @@ public partial class MainWindow : Window
             var ps = e.Parameters ?? [];
             for (int i = 0; i < ps.Count; i++) tech.Add($"{"P" + (i + 1),-14}{ps[i]}");
         }
+        if (e.Dump?.Prime is { } pm) tech.Add($"{Loc.T("Driver", "Sürücü"),-14}{pm.Module.Name}  [{Report.SourceName(pm.Source)}]");
+        if (e.Whea is { } w) tech.Add($"{Loc.T("Hardware", "Donanım"),-14}{Report.WheaText(w)}");
         if (e.Detail is not null) tech.Add($"{Loc.T("Source", "Kaynak"),-14}{e.Detail}");
         if (e.DumpPath is not null) tech.Add($"{Loc.T("Dump", "Döküm"),-14}{e.DumpPath}");
         DTech.Text = string.Join("\n", tech);
-        DTechLabel.Visibility = DTech.Visibility = tech.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool showTech = tech.Count > 0 && (_technical || e.BugCheckCode is not null);
+        DTechLabel.Visibility = DTechBox.Visibility = showTech ? Visibility.Visible : Visibility.Collapsed;
+        DDump.Tag = e.DumpPath;
         DDump.Visibility = e.DumpPath is not null && File.Exists(e.DumpPath) ? Visibility.Visible : Visibility.Collapsed;
+        DDevices.Visibility = e.Dump?.Prime is not null || e.Kind == CrashKind.GpuReset || e.Whea?.Device is not null ? Visibility.Visible : Visibility.Collapsed;
+
+        DetailBox.Visibility = Visibility.Visible;
+        DetailScroll.ScrollToTop();
+        if (_narrowEvents) { ListBoxFrame.Visibility = Visibility.Collapsed; Back.Visibility = Visibility.Visible; }
+
+        if (!_demo && e.Dump?.Prime is { } p)
+        {
+            var found = await Task.Run(() => DriverInfo.Find(p.Module.Name));
+            if (Events.SelectedItem is Row now && now.Event == e) DCause.Text = CauseText(e, found);
+        }
     }
 
-    private static string CauseText(CrashEvent e)
+    private void OnBack(object sender, RoutedEventArgs e)
+    {
+        ListBoxFrame.Visibility = Visibility.Visible;
+        DetailBox.Visibility = Visibility.Collapsed;
+        Back.Visibility = Visibility.Collapsed;
+        Events.SelectedIndex = -1;
+    }
+
+    private static string CauseText(CrashEvent e, DriverInfo? driver)
     {
         if (e.Dump is not { } d) return "";
         if (d.Prime is { } p)
         {
-            string who = DriverCompany(p.Module.Name) is { } c ? $"{p.Module.Name} ({c})" : p.Module.Name;
-            return p.Source == EvidenceSource.BugCheckAddress
-                ? Loc.T($"{who}: the crash happened inside this driver's code. Strong evidence.",
-                        $"{who}: çökme bu sürücünün kodunun içinde oldu. Güçlü kanıt.")
+            string who = driver?.Company is { } c ? $"{p.Module.Name} ({c})" : p.Module.Name;
+            string text = p.Source == EvidenceSource.BugCheckAddress
+                ? Loc.T($"{who}: the crash happened inside this driver's code. Strong evidence.", $"{who}: çökme bu sürücünün kodunun içinde oldu. Güçlü kanıt.")
                 : p.Source == EvidenceSource.InstructionPointer
-                ? Loc.T($"{who}: the processor was inside this driver when Windows stopped. Weak evidence on its own.",
-                        $"{who}: Windows durduğunda işlemci bu sürücünün içindeydi. Tek başına zayıf kanıt.")
-                : Loc.T($"{who}: this driver was running on the crashing thread. Moderate evidence — it may be the victim, not the cause.",
-                        $"{who}: bu sürücü çöken iş parçacığında çalışıyordu. Orta düzey kanıt — suçlu değil kurban da olabilir.");
+                ? Loc.T($"{who}: the processor was inside this driver when Windows stopped. Weak evidence on its own.", $"{who}: Windows durduğunda işlemci bu sürücünün içindeydi. Tek başına zayıf kanıt.")
+                : Loc.T($"{who}: this driver was running on the crashing thread. Moderate evidence — it may be the victim, not the cause.", $"{who}: bu sürücü çöken iş parçacığında çalışıyordu. Orta düzey kanıt — suçlu değil kurban da olabilir.");
+            if (driver?.Devices is { Count: > 0 } devs)
+                text += " " + Loc.T($"It drives: {string.Join(", ", devs.Take(3))}.", $"Çalıştırdığı cihaz: {string.Join(", ", devs.Take(3))}.");
+            return text;
         }
         if (d.KernelOnly)
         {
@@ -274,34 +564,223 @@ public partial class MainWindow : Window
                                 "Hiçbir sürücü suçlanmıyor: çökme Windows'un kendi içinde. Bu genelde kötü bir sürücüden çok donanımı (RAM, işlemci, güç) ya da bir donmayı gösterir.");
             var leads = d.Leads.Take(2).Select(l => l.Module.Name).ToList();
             if (leads.Count > 0)
-                text += " " + Loc.T($"Also on the crashing stack: {string.Join(", ", leads)} — a weak lead, worth noting if it repeats.",
-                                    $"Çöken yığında ayrıca: {string.Join(", ", leads)} — zayıf bir ipucu, tekrar ederse önemli.");
+                text += " " + Loc.T($"Also on the crashing stack: {string.Join(", ", leads)} — a weak lead, worth noting if it repeats.", $"Çöken yığında ayrıca: {string.Join(", ", leads)} — zayıf bir ipucu, tekrar ederse önemli.");
             return text;
         }
-        return Loc.T("The dump was read, but it holds too little to name a driver.",
-                     "Döküm okundu ama bir sürücüyü işaret edecek kadar bilgi içermiyor.");
-    }
-
-    /// <summary>The maker of a driver file, read from its version info; null when unknown.</summary>
-    private static string? DriverCompany(string file)
-    {
-        string path = Path.Combine(Environment.SystemDirectory, "drivers", file);
-        if (!File.Exists(path)) return null;
-        try
-        {
-            var c = FileVersionInfo.GetVersionInfo(path).CompanyName?.Trim();
-            return string.IsNullOrEmpty(c) ? null : c;
-        }
-        catch (FileNotFoundException) { return null; }
+        if (d.Suspects.Count == 0 && d.Modules.Count == 0)
+            return Loc.T("The dump holds only the stop code (it is not a small x64 dump this app can read further).", "Döküm yalnız durdurma kodunu içeriyor (bu uygulamanın daha fazlasını okuyabildiği küçük bir x64 dökümü değil).");
+        return Loc.T("The dump was read, but it holds too little to name a driver.", "Döküm okundu ama bir sürücüyü işaret edecek kadar bilgi içermiyor.");
     }
 
     private void OnOpenDump(object sender, RoutedEventArgs args)
     {
-        if (List.SelectedItem is Row { Event.DumpPath: { } path } && File.Exists(path))
-            Process.Start("explorer.exe", $"/select,\"{path}\"");
+        if (DDump.Tag is string path && File.Exists(path)) Process.Start("explorer.exe", $"/select,\"{path}\"");
     }
 
-    private void OnAutostart(object sender, RoutedEventArgs args) => Autostart.IsOn = AutoStart.IsChecked == true;
+    private void OnDeviceManager(object sender, RoutedEventArgs args)
+    {
+        try { Process.Start(new ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); }
+        catch (Win32Exception e) { Log.Write("Device Manager did not open: " + e.Message); }
+    }
+
+    // ---- hardware and changes ----
+
+    private void ShowHardware(IReadOnlyList<CrashEvent> events, DateTime now, IReadOnlyList<MemoryTest> tests)
+    {
+        var recent = events.Where(e => e.Time >= now.AddDays(-Summary.RecentDays)).ToList();
+        var whea = recent.Where(e => e.Kind == CrashKind.HardwareError).ToList();
+        string clean = Loc.T("clean", "temiz");
+        HwRow Part(string glyph, string name, List<CrashEvent> hits, string ok, Func<List<CrashEvent>, string> bad)
+        {
+            bool fatal = hits.Any(h => h.IsStop);
+            return hits.Count == 0
+                ? new HwRow(glyph, name, clean, Green, ok)
+                : new HwRow(glyph, name, Loc.T($"{hits.Count} event(s)", $"{hits.Count} olay"), fatal ? Red : Amber, bad(hits));
+        }
+        var cpu = whea.Where(e => e.Whea?.Part == HardwarePart.Cpu).ToList();
+        var mem = whea.Where(e => e.Whea?.Part == HardwarePart.Memory).ToList();
+        var pcie = whea.Where(e => e.Whea?.Part is HardwarePart.Pcie or HardwarePart.Unknown).ToList();
+        var gpu = recent.Where(e => e.Kind == CrashKind.GpuReset).ToList();
+        var disk = recent.Where(e => e.Kind == CrashKind.DiskError).ToList();
+        var lastTest = tests.OrderByDescending(t => t.Time).FirstOrDefault();
+
+        var rows = new List<HwRow>
+        {
+            Part("", Loc.T("Processor", "İşlemci"), cpu, Loc.T("No machine-check errors.", "Makine denetimi hatası yok."),
+                h => Diagnosis.HardwareNotes(h).Skip(1).FirstOrDefault() ?? Loc.T("The CPU reported errors.", "İşlemci hata bildirdi.")),
+            Part("", Loc.T("Memory (RAM)", "Bellek (RAM)"), mem,
+                lastTest is null ? Loc.T("No memory errors reported. Windows Memory Diagnostic has not run recently.", "Bellek hatası bildirilmedi. Windows Bellek Tanılama yakın zamanda çalışmadı.")
+                : lastTest.Passed ? Loc.T($"No memory errors reported. Windows Memory Diagnostic passed on {lastTest.Time:d MMM}.", $"Bellek hatası bildirilmedi. Windows Bellek Tanılama {lastTest.Time:d MMM} tarihinde hata bulmadı.")
+                : Loc.T($"Windows Memory Diagnostic found errors on {lastTest.Time:d MMM}.", $"Windows Bellek Tanılama {lastTest.Time:d MMM} tarihinde hata buldu."),
+                h => Loc.T($"{h.Count} memory error(s) were corrected. Test the RAM without EXPO/XMP.", $"{h.Count} bellek hatası düzeltildi. RAM'i EXPO/XMP kapalıyken test et.")),
+            Part("", Loc.T("PCIe devices", "PCIe cihazları"), pcie, Loc.T("No bus errors.", "Veri yolu hatası yok."),
+                h => string.Join(", ", h.Select(e => e.Whea?.Device).OfType<string>().Distinct().Take(3).DefaultIfEmpty(Loc.T("A device reported errors.", "Bir cihaz hata bildirdi.")))),
+            Part("", Loc.T("Graphics", "Ekran kartı"), gpu, Loc.T("The graphics driver never had to be reset.", "Ekran kartı sürücüsü hiç sıfırlanmadı."),
+                h => Loc.T("The graphics driver stopped responding and Windows reset it. Reinstall it cleanly; remove any GPU overclock.", "Ekran kartı sürücüsü yanıt vermeyi kesti ve Windows onu sıfırladı. Temiz kur; hız aşırtmayı kaldır.")),
+            Part("", Loc.T("Disks", "Diskler"), disk, Loc.T("No read or write errors.", "Okuma ya da yazma hatası yok."),
+                h => Diagnosis.Explain(h, now).Skip(1).FirstOrDefault(n => n.Contains("disk", StringComparison.OrdinalIgnoreCase)) ?? Loc.T("A disk reported errors.", "Bir disk hata bildirdi.")),
+        };
+        if (lastTest is { Passed: false } && rows[1].State == clean)
+            rows[1] = rows[1] with { State = Loc.T("test failed", "test hatalı"), Tint = Red };
+        HardwareList.ItemsSource = rows;
+    }
+
+    private void ShowChanges(IReadOnlyList<ChangeEvent> changes, RateShift? shift)
+    {
+        var linked = new Dictionary<ChangeEvent, ChangeSuspect>();
+        foreach (var s in _linked) foreach (var c in s.Changes) linked.TryAdd(c, s);
+        ChangesList.ItemsSource = changes.OrderByDescending(c => c.Time).Select(c => new ChangeRow(
+            c.Time.ToString("dd MMM yyyy"),
+            c.Kind == ChangeKind.Driver ? Loc.T("Driver", "Sürücü") : Loc.T("Update", "Güncelleme"),
+            c.Name,
+            linked.TryGetValue(c, out var s)
+                ? Loc.T($"Crashes {s.RateRatio:0.#}× more frequent after this ({s.Before} → {s.After} in two weeks)", $"Bundan sonra çökmeler {s.RateRatio:0.#} kat sıklaştı (iki haftada {s.Before} → {s.After})")
+                : "")).ToList();
+        var finding = Diagnosis.ChangeNotes(_linked).Concat(Diagnosis.ShiftNotes(shift)).FirstOrDefault();
+        ChangesFinding.Visibility = finding is null ? Visibility.Collapsed : Visibility.Visible;
+        ChangesFindingText.Text = finding ?? "";
+    }
+
+    // ---- mode, options ----
+
+    private void OnMode(object sender, RoutedEventArgs e)
+    {
+        if (ModeTech is null || ModePlain is null || _technical == (ModeTech.IsChecked == true)) return;
+        _technical = ModeTech.IsChecked == true;
+        var store = SeenStore.Load(SeenStore.DefaultPath);
+        store.Technical = _technical;
+        try { store.Save(SeenStore.DefaultPath); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+        if (_current is not null) Render(_current);
+    }
+
+    private async void OnMore(object sender, RoutedEventArgs args)
+    {
+        var menu = new ContextMenu { PlacementTarget = MoreButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        menu.Items.Add(Item(Loc.T("Save report…", "Raporu kaydet…"), OnExport));
+        menu.Items.Add(_demo ? Item(Loc.T("Back to my PC", "Bilgisayarıma dön"), OnDemoBack) : Item(Loc.T("See an example", "Örnek göster"), OnDemo));
+        int locked = EventSource.LockedDumps;
+        if (locked > 0 && !Autostart.IsPackaged && !_demo)
+        {
+            var unlock = Item(Loc.T($"Read {locked} locked crash dump(s)…", $"Kilitli {locked} döküm dosyasını oku…"), OnUnlock);
+            unlock.ToolTip = Loc.T("Windows lets only administrators open these. Crashlens copies them once to your own AppData folder after one UAC prompt; nothing leaves this PC.",
+                                   "Windows bunları yalnızca yöneticilere açıyor. Crashlens tek bir UAC onayıyla onları bir kez kendi AppData klasörüne kopyalar; hiçbir şey bu bilgisayardan çıkmaz.");
+            menu.Items.Add(unlock);
+        }
+        menu.Items.Add(new Separator());
+        var start = new MenuItem { Header = Loc.T("Start with Windows and warn me after a crash", "Windows ile başlat, çökmeden sonra beni uyar"), IsCheckable = true, IsChecked = await Autostart.IsOnAsync() };
+        start.Click += async (_, _) => start.IsChecked = await Autostart.SetAsync(start.IsChecked);
+        menu.Items.Add(start);
+        menu.IsOpen = true;
+    }
+
+    private static MenuItem Item(string text, RoutedEventHandler click)
+    {
+        var m = new MenuItem { Header = text };
+        m.Click += click;
+        return m;
+    }
+
+    private void OnExport(object sender, RoutedEventArgs args)
+    {
+        if (_verdict is null) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = $"Crashlens-{(_demo ? "example" : "report")}-{DateTime.Now:yyyy-MM-dd}.txt",
+            Filter = Loc.T("Text file", "Metin dosyası") + " (*.txt)|*.txt",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        string version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+        var text = Report.Build(new Report.Input(_shown, _notes, _verdict, _historyStart, DateTime.Now, version, Environment.OSVersion.Version.ToString()),
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName, Environment.MachineName);
+        try
+        {
+            File.WriteAllText(dialog.FileName, text);
+            Process.Start("explorer.exe", $"/select,\"{dialog.FileName}\"");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Write("Report not saved: " + e.Message);
+            MessageBox.Show(this, Loc.T("The report could not be saved there. Try another folder.", "Rapor oraya kaydedilemedi. Başka bir klasör dene."), "Crashlens");
+        }
+    }
+
+    private void OnDemo(object sender, RoutedEventArgs args) => ShowDemo();
+
+    public void ShowDemo()
+    {
+        _demo = true;
+        var (events, changes, start, tests) = DemoData.Build(DateTime.Now);
+        Render(new Snapshot(events, changes, start, tests));
+        Nav.SelectedIndex = 0;
+    }
+
+    private void OnDemoBack(object sender, RoutedEventArgs args)
+    {
+        _demo = false;
+        if (_real is not null) Render(_real);
+    }
+
+    // ---- layout ----
+
+    /// <summary>Rail collapses to icons, panels stack, and an event opens over the list as the window narrows.</summary>
+    private void OnWindowSize(object sender, SizeChangedEventArgs e)
+    {
+        double w = e.NewSize.Width;
+        bool collapse = w < 900;
+        if (collapse != _railCollapsed)
+        {
+            _railCollapsed = collapse;
+            RailColumn.Width = new GridLength(collapse ? 64 : 232);
+            ModeLabel.Visibility = MoreLabel.Visibility = collapse ? Visibility.Collapsed : Visibility.Visible;
+            RailFooter.Margin = collapse ? new Thickness(8, 0, 8, 0) : new Thickness(16, 0, 16, 0);
+            ((FrameworkElement)ModePlain.Parent).Parent.SetValue(VisibilityProperty, collapse ? Visibility.Collapsed : Visibility.Visible);
+            BuildNav();
+        }
+        double content = w - (collapse ? 64 : 232) - 64;
+
+        bool stackPair = content < 760;
+        PairGap.Width = new GridLength(stackPair ? 0 : 16);
+        PairRight.Width = stackPair ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        Grid.SetRow(ReadoutBox, stackPair ? 1 : 0);
+        Grid.SetColumn(ReadoutBox, stackPair ? 0 : 2);
+        ReadoutBox.Margin = new Thickness(0, stackPair ? 16 : 0, 0, 0);
+        GaugeHost.Visibility = content < 560 ? Visibility.Collapsed : Visibility.Visible;
+
+        bool narrow = content < 820;
+        if (narrow != _narrowEvents)
+        {
+            _narrowEvents = narrow;
+            DetailGap.Width = new GridLength(narrow ? 0 : 16);
+            ListCol.Width = new GridLength(narrow ? 1 : 5, GridUnitType.Star);
+            DetailCol.Width = narrow ? new GridLength(0) : new GridLength(6, GridUnitType.Star);
+            Grid.SetColumn(DetailBox, narrow ? 0 : 2);
+            ListBoxFrame.Visibility = Visibility.Visible;
+            Back.Visibility = Visibility.Collapsed;
+            DetailBox.Visibility = narrow ? Visibility.Collapsed : (Events.SelectedItem is null ? Visibility.Hidden : Visibility.Visible);
+        }
+    }
+
+    /// <summary>Renders the whole window, as it is on screen, to a PNG (for Store screenshots of the example data).</summary>
+    public void SaveShot(string file)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var content = (FrameworkElement)Content;
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(content.ActualWidth * dpi.DpiScaleX), (int)(content.ActualHeight * dpi.DpiScaleY),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        var bg = new DrawingVisual();
+        using (var dc = bg.RenderOpen())
+            dc.DrawRectangle(Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
+        bmp.Render(bg);
+        bmp.Render(content);
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var f = File.Create(file);
+        png.Save(f);
+    }
+
+    /// <summary>Opens a page by number (0 Summary, 1 Events, 2 Hardware, 3 Changes); used for screenshots.</summary>
+    public void ShowPage(int i) => Nav.SelectedIndex = i;
 
     private async void OnUnlock(object sender, RoutedEventArgs args)
     {
@@ -316,18 +795,18 @@ public partial class MainWindow : Window
 
     private async void OnRefresh(object sender, RoutedEventArgs args)
     {
-        Refresh.IsEnabled = false;
-        var (events, changes, start) = await Task.Run(() => (EventSource.Read(), EventSource.ReadChanges(), EventSource.HistoryStart()));
-        Show(events, changes, start);
-        Refresh.IsEnabled = true;
+        if (_demo) return;
+        RefreshButton.IsEnabled = false;
+        try { ShowSnapshot(await Task.Run(Snapshot.Read)); }
+        finally { RefreshButton.IsEnabled = true; }
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
         // Closing the window keeps watching from the tray; Quit is in the tray menu.
-        if (!AllowClose) { e.Cancel = true; Hide(); }
+        if (!AllowClose) { e.Cancel = true; Hide(); HiddenToTray?.Invoke(); }
         base.OnClosing(e);
     }
 
-    private static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+    private static Brush Frozen(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
 }
