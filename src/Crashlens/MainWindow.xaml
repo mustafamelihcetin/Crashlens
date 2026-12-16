@@ -458,7 +458,7 @@
                 </ScrollViewer>
 
                 <!-- ===== Events ===== -->
-                <Grid x:Name="PageEvents" Visibility="Collapsed" Margin="32,26,32,24">
+                <Grid x:Name="PageEvents" Visibility="Collapsed" Margin="32,26,32,24" MaxWidth="1200">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
