@@ -13,7 +13,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Test
-        run: dotnet test Crashlens.slnx -c Release
+        run: dotnet test Lupa.slnx -c Release
       - name: Version from tag
         id: v
         shell: pwsh
@@ -28,5 +28,5 @@ jobs:
           ./tools/build-setup.ps1 -Version ${{ steps.v.outputs.version }}
       - uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/Crashlens-Setup-${{ steps.v.outputs.version }}.exe
+          files: artifacts/Lupa-Setup-${{ steps.v.outputs.version }}.exe
           generate_release_notes: true

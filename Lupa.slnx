@@ -1,0 +1,9 @@
+﻿<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Lupa.Core/Lupa.Core.csproj" />
+    <Project Path="src/Lupa/Lupa.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Lupa.Tests/Lupa.Tests.csproj" />
+  </Folder>
+</Solution>

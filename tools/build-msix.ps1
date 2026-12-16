@@ -1,21 +1,21 @@
 # Builds the Microsoft Store package (MSIX) for upload to Partner Center. The Store signs it.
-# IdentityName must match Partner Center › Crashlens – Blue Screen & Crash Analyzer › Product identity once the name is reserved.
+# IdentityName must match Partner Center › Lupa – Blue Screen & Crash Analyzer › Product identity once the name is reserved.
 # Needs makeappx.exe: Windows SDK, or the Microsoft.Windows.SDK.BuildTools NuGet package (pass -MakeAppx).
-# Output: artifacts\Crashlens-<version>.msix
-param([string]$IdentityName = "Malthen.CrashlensBlueScreenCrashAnalyzer", [string]$MakeAppx = "")
+# Output: artifacts\Lupa-<version>.msix
+param([string]$IdentityName = "Malthen.LupaBlueScreenCrashAnalyzer", [string]$MakeAppx = "")
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path "$PSScriptRoot\.."
-$Version = ([xml](Get-Content "$root\src\Crashlens\Crashlens.csproj")).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+$Version = ([xml](Get-Content "$root\src\Lupa\Lupa.csproj")).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 $stage = Join-Path $root "artifacts\msix"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-dotnet publish "$root\src\Crashlens\Crashlens.csproj" -c Release -r win-x64 --self-contained true `
+dotnet publish "$root\src\Lupa\Lupa.csproj" -c Release -r win-x64 --self-contained true `
     -p:PublishReadyToRun=true -p:DebugType=none -p:SatelliteResourceLanguages=en%3Btr -p:Version=$Version -o $stage
 if ($LASTEXITCODE -ne 0) { throw "publish failed" }
 
 # Tile and logo images from the largest frame of the app icon.
 New-Item -ItemType Directory -Force "$stage\Assets" | Out-Null
 Add-Type -AssemblyName System.Drawing
-$icon = New-Object System.Drawing.Icon "$root\src\Crashlens\Assets\crashlens.ico", 256, 256
+$icon = New-Object System.Drawing.Icon "$root\src\Lupa\Assets\lupa.ico", 256, 256
 $src = $icon.ToBitmap()
 foreach ($a in @(@("StoreLogo", 50, 50), @("Square44x44Logo", 44, 44), @("Square150x150Logo", 150, 150), @("Wide310x150Logo", 310, 150))) {
     $bmp = New-Object System.Drawing.Bitmap $a[1], $a[2]
@@ -32,7 +32,7 @@ if (-not $MakeAppx) {
         Sort-Object FullName -Descending | Select-Object -First 1).FullName
 }
 if (-not $MakeAppx) { throw "makeappx.exe not found" }
-$out = Join-Path $root "artifacts\Crashlens-$Version.msix"
+$out = Join-Path $root "artifacts\Lupa-$Version.msix"
 & $MakeAppx pack /o /d $stage /p $out
 if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
 Get-ChildItem $out

@@ -1,4 +1,4 @@
-"""Draws the Crashlens icon as vector art at any size, and the Microsoft Store images from it.
+"""Draws the Lupa icon as vector art at any size, and the Microsoft Store images from it.
 
 The family icon (crimson squircle, ivory lens, coral pulse) exists only as a 256 px .ico, too small for 2160 px
 box art, so it is redrawn here from the same proportions. Output folder is the first argument.

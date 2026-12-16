@@ -481,7 +481,7 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Crashlens: never commit local state, crash dumps or screenshots of a real machine
+# Lupa: never commit local state, crash dumps or screenshots of a real machine
 state.json
 *.dmp
 *.local.*

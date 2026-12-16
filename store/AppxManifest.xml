@@ -4,10 +4,10 @@
          xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap desktop rescap">
-  <!-- Identity from Partner Center › Crashlens – Blue Screen & Crash Analyzer › Product identity (build-msix.ps1 -IdentityName). -->
+  <!-- Identity from Partner Center › Lupa – Blue Screen & Crash Analyzer › Product identity (build-msix.ps1 -IdentityName). -->
   <Identity Name="$IDENTITY$" Publisher="CN=0CE0DA3A-4394-4025-8223-4D9E74FB7BE7" Version="$VERSION$" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>Crashlens – Blue Screen &amp; Crash Analyzer</DisplayName>
+    <DisplayName>Lupa – Blue Screen &amp; Crash Analyzer</DisplayName>
     <PublisherDisplayName>Malthen</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -19,15 +19,15 @@
     <Resource Language="tr-tr" />
   </Resources>
   <Applications>
-    <Application Id="Crashlens" Executable="Crashlens.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Crashlens" Description="Tells you, in plain words, why your Windows PC crashed: blue screens, sudden resets, hardware errors and the driver at fault."
+    <Application Id="Lupa" Executable="Lupa.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Lupa" Description="Tells you, in plain words, why your Windows PC crashed: blue screens, sudden resets, hardware errors and the driver at fault."
                           BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
       </uap:VisualElements>
       <Extensions>
-        <!-- Starts Crashlens in the tray at sign-in, only after the user ticks "Start with Windows" (Autostart.cs). -->
-        <desktop:Extension Category="windows.startupTask" Executable="Crashlens.exe" EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="CrashlensStartup" Enabled="false" DisplayName="Crashlens" />
+        <!-- Starts Lupa in the tray at sign-in, only after the user ticks "Start with Windows" (Autostart.cs). -->
+        <desktop:Extension Category="windows.startupTask" Executable="Lupa.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="LupaStartup" Enabled="false" DisplayName="Lupa" />
         </desktop:Extension>
       </Extensions>
     </Application>

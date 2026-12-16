@@ -1,6 +1,6 @@
 ﻿# Draws the app icon (a lens over a jagged pulse line on a deep-blue squircle)
 # into a multi-size .ico. Each size is drawn at 4x and downsampled. Run once; the output is committed.
-param([string]$Out = "$PSScriptRoot\..\src\Crashlens\Assets\crashlens.ico")
+param([string]$Out = "$PSScriptRoot\..\src\Lupa\Assets\lupa.ico")
 
 Add-Type -AssemblyName System.Drawing
 
