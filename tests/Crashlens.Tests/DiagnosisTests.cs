@@ -18,6 +18,7 @@ public class DiagnosisTests
         var notes = Diagnosis.Explain(
         [
             new CrashEvent(Now.AddDays(-12), CrashKind.BlueScreen, 0x1CA),
+            new CrashEvent(Now.AddDays(-8), CrashKind.BlueScreen, 0x133),
             new CrashEvent(Now.AddDays(-5), CrashKind.BlueScreen, 0x0A),
         ], Now);
         Assert.Contains(notes, n => n.Contains("unstable RAM"));
@@ -89,8 +90,9 @@ public class SummaryTests
     [Fact]
     public void Mixed_codes_lead_to_hardware()
     {
-        var v = Summary.Decide([new CrashEvent(Now.AddDays(-2), CrashKind.BlueScreen, 0x0A), new CrashEvent(Now.AddDays(-1), CrashKind.BlueScreen, 0x133)], Now);
+        var v = Summary.Decide([new CrashEvent(Now.AddDays(-3), CrashKind.BlueScreen, 0x1CA), new CrashEvent(Now.AddDays(-2), CrashKind.BlueScreen, 0x0A), new CrashEvent(Now.AddDays(-1), CrashKind.BlueScreen, 0x133)], Now);
         Assert.Contains("hardware", v.Headline);
+        Assert.Equal(Confidence.Moderate, v.Confidence);
     }
 
     [Fact]

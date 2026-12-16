@@ -9,6 +9,15 @@ public sealed class SeenStore
     public HashSet<string> Seen { get; set; } = [];
     public bool FirstRunDone { get; set; }
 
+    /// <summary>The window was closed once and the tray hint was shown; it is not shown again.</summary>
+    public bool TrayHintShown { get; set; }
+
+    /// <summary>Show codes, drivers and the reasoning up front (the "Technical" switch).</summary>
+    public bool Technical { get; set; }
+
+    /// <summary>Fixes the user said they tried, newest last.</summary>
+    public List<Attempt> Attempts { get; set; } = [];
+
     public static string DefaultPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Crashlens", "state.json");
 
