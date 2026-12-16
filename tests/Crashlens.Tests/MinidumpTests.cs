@@ -15,6 +15,7 @@ public class MinidumpTests
     {
         var b = new byte[0x8000];
         Encoding.ASCII.GetBytes("PAGEDU64").CopyTo(b, 0);
+        W32(b, 0x30, 0x8664);
         W32(b, 0x38, code);
         for (int i = 0; i < 4; i++) W64(b, 0x40 + i * 8, ps[i]);
         W32(b, 0xF98, 4);
@@ -110,5 +111,36 @@ public class MinidumpTests
         var r = Minidump.Read(Dump(0x0A, [0, 2, 0, Nt + 0x99], 0))!;
         Assert.True(r.KernelOnly);
         Assert.Null(r.Prime);
+    }
+
+    [Fact]
+    public void An_arm64_dump_gives_its_code_but_blames_no_driver()
+    {
+        var b = Dump(0xD1, [0x10, 2, 0, Gpu + 0x1234], 0);
+        W32(b, 0x30, 0xAA64);
+        var r = Minidump.Read(b)!;
+        Assert.Equal(0xD1u, r.BugCheckCode);
+        Assert.Empty(r.Suspects);
+        Assert.Null(r.Prime);
+    }
+
+    [Fact]
+    public void Damaged_dumps_never_throw()
+    {
+        var rng = new Random(1234);
+        var good = Dump(0x133, [0, 0, 0, 0], StackTop + 0x800, (0x808, Wdf + 0x20), (0x900, Gpu + 0x30));
+        for (int round = 0; round < 3000; round++)
+        {
+            var b = (byte[])good.Clone();
+            int flips = rng.Next(1, 40);
+            for (int i = 0; i < flips; i++)
+            {
+                // Hit the header and triage directory often: that is where offsets live.
+                int at = rng.Next(4) == 0 ? rng.Next(b.Length) : 0x2000 + rng.Next(0x60);
+                b[at] = (byte)rng.Next(256);
+            }
+            if (rng.Next(5) == 0) Array.Resize(ref b, rng.Next(0x2050, b.Length));
+            _ = Minidump.Read(b);
+        }
     }
 }

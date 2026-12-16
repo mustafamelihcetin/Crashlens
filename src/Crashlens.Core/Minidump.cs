@@ -59,6 +59,8 @@ public sealed record DumpReport(
 public static class Minidump
 {
     private const int TriageAt = 0x2000;
+    private const int MachineAt = 0x30;
+    private const uint MachineAmd64 = 0x8664;
     private const int DumpTypeAt = 0xF98;
     private const int SystemTimeAt = 0xFA8;
     private const uint TriageDumpType = 4;
@@ -97,7 +99,9 @@ public static class Minidump
         long ft = (long)U64(b, SystemTimeAt);
         var time = ft > 0 && ft < DateTime.MaxValue.ToFileTimeUtc() ? DateTime.FromFileTimeUtc(ft) : DateTime.MinValue;
 
-        if (U32(b, DumpTypeAt) != TriageDumpType)
+        // The context and stack offsets below are those of x64. An ARM64 dump has the same "PAGEDU64" header
+        // but another context layout: reading it as x64 would blame a random driver. Code and time are still valid.
+        if (U32(b, DumpTypeAt) != TriageDumpType || U32(b, MachineAt) != MachineAmd64)
             return new DumpReport(time, code, ps, [], false, []);
 
         var t = new uint[16];
