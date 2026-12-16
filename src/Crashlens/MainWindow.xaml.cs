@@ -42,16 +42,21 @@ public partial class MainWindow : Window
     private IReadOnlyList<CrashEvent> _shown = [];
     private IReadOnlyList<ChangeSuspect> _linked = [];
     private DateTime _historyStart;
-    private Brush _tint = Green;
+    private Brush? _tint;
 
-    private static readonly Brush Red = Frozen(0xF0, 0x58, 0x4C);
-    private static readonly Brush Amber = Frozen(0xE9, 0xA2, 0x3B);
-    private static readonly Brush Green = Frozen(0x4F, 0xD1, 0xB5);
-    private static readonly Brush Muted = Frozen(0x5E, 0x6A, 0x70);
-    private static readonly Brush HairBrush = Frozen(0x25, 0x2D, 0x32);
-    private static readonly Brush CellEmpty = Frozen(0x1E, 0x25, 0x29);
-    private static readonly Brush Ink2 = Frozen(0xA3, 0xAE, 0xB4);
-    private static readonly Brush Ink3 = Frozen(0x76, 0x83, 0x8A);
+    // Every colour is read from the Windows theme when it is drawn, so light, dark and the accent colour all follow Windows.
+    private Brush R(string key, Color fallback) => TryFindResource(key) as Brush ?? new SolidColorBrush(fallback);
+    private Brush Red => R("SystemFillColorCriticalBrush", Color.FromRgb(0xE8, 0x4C, 0x3D));
+    private Brush Amber => R("SystemFillColorCautionBrush", Color.FromRgb(0xE0, 0x9B, 0x2D));
+    private Brush Green => R("SystemFillColorSuccessBrush", Color.FromRgb(0x3F, 0xA8, 0x5C));
+    private Brush Accent => R("AccentFillColorDefaultBrush", Color.FromRgb(0x00, 0x78, 0xD4));
+    private Brush Ink => R("TextFillColorPrimaryBrush", Colors.White);
+    private Brush Ink2 => R("TextFillColorSecondaryBrush", Colors.Gray);
+    private Brush Ink3 => R("TextFillColorTertiaryBrush", Colors.Gray);
+    private Brush Muted => Ink3;
+    private Brush HairBrush => R("CardStrokeColorDefaultBrush", Colors.Gray);
+    private Brush Track => R("ControlStrongStrokeColorDisabledBrush", Colors.Gray);
+    private Brush CellEmpty => R("ControlStrongStrokeColorDisabledBrush", Colors.Gray);
     private static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
 
     public MainWindow()
@@ -107,6 +112,12 @@ public partial class MainWindow : Window
         BuildNav();
         Nav.SelectedIndex = 0;
         KeyDown += OnKey;
+        // Windows switched light/dark or the accent colour: draw everything again with the new colours.
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
+        {
+            if (e.Category is Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Color or Microsoft.Win32.UserPreferenceCategory.VisualStyle)
+                Dispatcher.BeginInvoke(() => { if (_current is not null) Render(_current); }, System.Windows.Threading.DispatcherPriority.Background);
+        };
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -190,8 +201,18 @@ public partial class MainWindow : Window
 
     // ---- summary: the verdict ----
 
+    /// <summary>The instrument's graticule: a faint 24 px grid in the theme's own text colour, on the card colour.</summary>
+    private Brush Graticule()
+    {
+        var line = ((SolidColorBrush)Ink).Color;
+        var pen = new Pen(new SolidColorBrush(Color.FromArgb(0x0C, line.R, line.G, line.B)), 0.6);
+        var cell = new GeometryDrawing(R("CardBackgroundFillColorDefaultBrush", Colors.Transparent), pen, new RectangleGeometry(new Rect(0, 0, 24, 24)));
+        return new DrawingBrush(cell) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 24, 24), ViewportUnits = BrushMappingMode.Absolute };
+    }
+
     private void ShowVerdict(Verdict v, int stops30)
     {
+        VerdictPanel.Background = Graticule();
         _tint = v.Level switch { VerdictLevel.Calm => Green, VerdictLevel.Warning => Amber, _ => Red };
         Headline.Text = v.Headline;
         FirstStep.Text = v.FirstStep;
@@ -201,7 +222,7 @@ public partial class MainWindow : Window
         int level = v.Confidence switch { Confidence.Strong => 3, Confidence.Moderate => 2, Confidence.Weak => 1, _ => 0 };
         EvidenceBar.Children.Clear();
         for (int i = 1; i <= 3; i++)
-            EvidenceBar.Children.Add(new Rectangle { Width = 26, Height = 5, RadiusX = 1, RadiusY = 1, Margin = new Thickness(0, 0, 4, 0), Fill = i <= level ? _tint : HairBrush });
+            EvidenceBar.Children.Add(new Rectangle { Width = 26, Height = 5, RadiusX = 1, RadiusY = 1, Margin = new Thickness(0, 0, 4, 0), Fill = i <= level ? _tint : Track });
         EvidenceText.Text = v.Confidence is { } c
             ? $"{Summary.ConfidenceName(c)} · {Loc.T("last 30 days", "son 30 gün")}"
             : Loc.T("Based on the last 30 days", "Son 30 güne göre");
@@ -209,7 +230,7 @@ public partial class MainWindow : Window
 
         GaugeValue.Text = stops30.ToString();
         GaugeValue.Foreground = stops30 == 0 ? Green : _tint;
-        GaugeCaption.Text = Loc.T("stops · 30 days", "kapanma · 30 gün"); GaugeCaption.FontSize = 10.5; GaugeCaption.MaxWidth = 80;
+        GaugeCaption.Text = Loc.T("last 30 days", "son 30 gün"); GaugeCaption.FontSize = 10.5; GaugeCaption.MaxWidth = 80;
         DrawGauge(level / 3.0);
         AutomationProperties.SetName(Headline, $"{v.Headline}. {EvidenceText.Text}");
     }
@@ -230,8 +251,8 @@ public partial class MainWindow : Window
                 Stroke = major ? Ink3 : HairBrush, StrokeThickness = major ? 1.4 : 1,
             });
         }
-        Gauge.Children.Add(Arc(c, r - 16, start, sweep, HairBrush, 5));
-        if (strength > 0) Gauge.Children.Add(Arc(c, r - 16, start, sweep * strength, _tint, 5));
+        Gauge.Children.Add(Arc(c, r - 16, start, sweep, Track, 5));
+        if (strength > 0) Gauge.Children.Add(Arc(c, r - 16, start, sweep * strength, _tint!, 5));
         var inner = new Ellipse { Width = 2 * (r - 26), Height = 2 * (r - 26), Stroke = HairBrush, StrokeThickness = 1 };
         Canvas.SetLeft(inner, c - (r - 26)); Canvas.SetTop(inner, c - (r - 26));
         Gauge.Children.Add(inner);
@@ -280,13 +301,13 @@ public partial class MainWindow : Window
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(138) });
             g.ColumnDefinitions.Add(new ColumnDefinition());
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
-            var name = new TextBlock { Text = Causes.Name(s.Kind), FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center, Foreground = i == 0 ? Brushes.White : Ink2 };
+            var name = new TextBlock { Text = Causes.Name(s.Kind), FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center, Foreground = i == 0 ? Ink : Ink2 };
             var track = new Grid { Height = 6, VerticalAlignment = VerticalAlignment.Center };
-            track.Children.Add(new Rectangle { Fill = HairBrush, RadiusX = 1, RadiusY = 1 });
-            var fill = new Rectangle { Fill = i == 0 ? Green : Ink3, RadiusX = 1, RadiusY = 1, HorizontalAlignment = HorizontalAlignment.Left };
+            track.Children.Add(new Rectangle { Fill = Track, RadiusX = 1, RadiusY = 1, Opacity = 0.5 });
+            var fill = new Rectangle { Fill = i == 0 ? Accent : Ink3, RadiusX = 1, RadiusY = 1, HorizontalAlignment = HorizontalAlignment.Left };
             track.Children.Add(fill);
             track.SizeChanged += (_, e) => fill.Width = Math.Max(3, e.NewSize.Width * s.Share);
-            var pct = new TextBlock { Text = $"{s.Share * 100:0}%", FontFamily = Mono, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = i == 0 ? Brushes.White : Ink2 };
+            var pct = new TextBlock { Text = $"{s.Share * 100:0}%", FontFamily = Mono, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Foreground = i == 0 ? Ink : Ink2 };
             Grid.SetColumn(track, 1); Grid.SetColumn(pct, 2);
             g.Children.Add(name); g.Children.Add(track); g.Children.Add(pct);
             if (_technical) g.ToolTip = Loc.T($"{s.Signals} signal(s)", $"{s.Signals} işaret");
@@ -319,7 +340,7 @@ public partial class MainWindow : Window
             head.Children.Add(new Rectangle { Width = 6, Height = 6, Fill = n > 0 ? tint : HairBrush, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
             head.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Ink3, TextTrimming = TextTrimming.CharacterEllipsis });
             p.Children.Add(head);
-            p.Children.Add(new TextBlock { Text = n.ToString(), FontFamily = Mono, FontSize = 28, Margin = new Thickness(0, 6, 0, 0), Foreground = n > 0 ? Brushes.White : Ink3 });
+            p.Children.Add(new TextBlock { Text = n.ToString(), FontFamily = Mono, FontSize = 28, Margin = new Thickness(0, 6, 0, 0), Foreground = n > 0 ? Ink : Ink3 });
             cell.Child = p;
             AutomationProperties.SetName(cell, $"{label}: {n}");
             Readouts.Children.Add(cell);
@@ -384,8 +405,8 @@ public partial class MainWindow : Window
                 Brush fill = before ? Brushes.Transparent
                     : n == 0 ? CellEmpty
                     : new SolidColorBrush(Color.FromArgb((byte)(n == 1 ? 0x80 : n == 2 ? 0xC0 : 0xFF), color.R, color.G, color.B));
-                var r = new Rectangle { Width = cell, Height = cell, RadiusX = 2, RadiusY = 2, Fill = fill };
-                if (linked.Contains(day)) { r.Stroke = Green; r.StrokeThickness = 1.5; }
+                var r = new Rectangle { Width = cell, Height = cell, RadiusX = 2, RadiusY = 2, Fill = fill, Opacity = n == 0 ? 0.35 : 1 };
+                if (linked.Contains(day)) { r.Stroke = Accent; r.StrokeThickness = 1.5; }
                 string tip = $"{day:ddd d MMM yyyy}";
                 if (n > 0) tip += "\n" + string.Join("\n", list!.Select(e => e.BugCheckCode is { } c ? $"{Loc.KindName(e.Kind)} · {BugCheckCatalog.NameOf(c)}" : Loc.KindName(e.Kind)));
                 if (warns.TryGetValue(day, out int wn)) tip += "\n" + Loc.T($"{wn} warning(s)", $"{wn} uyarı");
@@ -408,7 +429,7 @@ public partial class MainWindow : Window
         HeatLegend.Children.Add(new TextBlock { Text = Loc.T("less", "az"), FontSize = 10.5, Foreground = Ink3, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
         foreach (byte a in new byte[] { 0, 0x80, 0xC0, 0xFF })
             HeatLegend.Children.Add(new Rectangle { Width = 10, Height = 10, RadiusX = 2, RadiusY = 2, Margin = new Thickness(0, 0, 3, 0),
-                Fill = a == 0 ? CellEmpty : new SolidColorBrush(Color.FromArgb(a, color.R, color.G, color.B)) });
+                Fill = a == 0 ? CellEmpty : new SolidColorBrush(Color.FromArgb(a, color.R, color.G, color.B)), Opacity = a == 0 ? 0.35 : 1 });
         HeatLegend.Children.Add(new TextBlock { Text = Loc.T("more", "çok"), FontSize = 10.5, Foreground = Ink3, Margin = new Thickness(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
     }
 
@@ -451,7 +472,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Plain: what happened, in everyday words. Technical: the stop code, its hex value and the driver at fault.</summary>
-    private static Row ToRow(CrashEvent e, bool technical)
+    private Row ToRow(CrashEvent e, bool technical)
     {
         string sub;
         if (technical)
@@ -733,7 +754,7 @@ public partial class MainWindow : Window
             _railCollapsed = collapse;
             RailColumn.Width = new GridLength(collapse ? 64 : 232);
             ModeLabel.Visibility = MoreLabel.Visibility = collapse ? Visibility.Collapsed : Visibility.Visible;
-            RailFooter.Margin = collapse ? new Thickness(8, 0, 8, 0) : new Thickness(16, 0, 16, 0);
+            
             ((FrameworkElement)ModePlain.Parent).Parent.SetValue(VisibilityProperty, collapse ? Visibility.Collapsed : Visibility.Visible);
             BuildNav();
         }
@@ -770,13 +791,23 @@ public partial class MainWindow : Window
             dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
         var bg = new DrawingVisual();
         using (var dc = bg.RenderOpen())
-            dc.DrawRectangle(Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
+            dc.DrawRectangle(R("SolidBackgroundFillColorBaseBrush", Colors.Black), null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
         bmp.Render(bg);
         bmp.Render(content);
         var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
         png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
         using var f = File.Create(file);
         png.Save(f);
+    }
+
+    /// <summary>Captures the window as the screen shows it, title bar and caption buttons included.</summary>
+    public void SaveScreen(string file)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        int x = (int)(Left * dpi.DpiScaleX), y = (int)(Top * dpi.DpiScaleY), w = (int)(ActualWidth * dpi.DpiScaleX), h = (int)(ActualHeight * dpi.DpiScaleY);
+        using var bmp = new System.Drawing.Bitmap(w, h);
+        using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(x, y, 0, 0, new System.Drawing.Size(w, h));
+        bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
     }
 
     /// <summary>Opens a page by number (0 Summary, 1 Events, 2 Hardware, 3 Changes); used for screenshots.</summary>
@@ -808,5 +839,4 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    private static Brush Frozen(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
 }

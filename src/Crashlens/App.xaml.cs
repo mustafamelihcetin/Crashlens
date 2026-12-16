@@ -53,6 +53,8 @@ public partial class App : Application
         {
             int langAt = Array.FindIndex(e.Args, a => a.Equals("--lang", StringComparison.OrdinalIgnoreCase));
             if (langAt >= 0 && langAt + 1 < e.Args.Length) Loc.IsTurkish = e.Args[langAt + 1].Equals("tr", StringComparison.OrdinalIgnoreCase);
+            int themeAt = Array.FindIndex(e.Args, a => a.Equals("--theme", StringComparison.OrdinalIgnoreCase));
+            if (themeAt >= 0 && themeAt + 1 < e.Args.Length) ThemeMode = e.Args[themeAt + 1] == "light" ? ThemeMode.Light : ThemeMode.Dark;
             var shot = new MainWindow { ShowInTaskbar = false };
             int sizeAt = Array.FindIndex(e.Args, a => a.Equals("--size", StringComparison.OrdinalIgnoreCase));
             if (sizeAt >= 0 && sizeAt + 1 < e.Args.Length && e.Args[sizeAt + 1].Split('x') is [var sw, var sh]
@@ -60,7 +62,9 @@ public partial class App : Application
             shot.ContentRendered += async (_, _) =>
             {
                 await Task.Delay(800);
-                shot.SaveShot(e.Args[shotAt + 1]);
+                // --screen: what the screen shows, with the title bar Windows draws (caption buttons, backdrop).
+                if (e.Args.Contains("--screen", StringComparer.OrdinalIgnoreCase)) { shot.Topmost = true; await Task.Delay(400); shot.SaveScreen(e.Args[shotAt + 1]); }
+                else shot.SaveShot(e.Args[shotAt + 1]);
                 shot.AllowClose = true;
                 Shutdown();
             };
