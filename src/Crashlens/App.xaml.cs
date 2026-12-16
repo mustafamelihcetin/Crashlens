@@ -52,7 +52,7 @@ public partial class App : Application
         if (shotAt >= 0 && shotAt + 1 < e.Args.Length)
         {
             int langAt = Array.FindIndex(e.Args, a => a.Equals("--lang", StringComparison.OrdinalIgnoreCase));
-            if (langAt >= 0 && langAt + 1 < e.Args.Length) Loc.IsTurkish = e.Args[langAt + 1].Equals("tr", StringComparison.OrdinalIgnoreCase);
+            if (langAt >= 0 && langAt + 1 < e.Args.Length) { Loc.IsTurkish = e.Args[langAt + 1].Equals("tr", StringComparison.OrdinalIgnoreCase); System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo(Loc.IsTurkish ? "tr-TR" : "en-US"); }
             int themeAt = Array.FindIndex(e.Args, a => a.Equals("--theme", StringComparison.OrdinalIgnoreCase));
             if (themeAt >= 0 && themeAt + 1 < e.Args.Length) ThemeMode = e.Args[themeAt + 1] == "light" ? ThemeMode.Light : ThemeMode.Dark;
             var shot = new MainWindow { ShowInTaskbar = false };
@@ -63,7 +63,7 @@ public partial class App : Application
             {
                 await Task.Delay(800);
                 // --screen: what the screen shows, with the title bar Windows draws (caption buttons, backdrop).
-                if (e.Args.Contains("--screen", StringComparer.OrdinalIgnoreCase)) { shot.Topmost = true; await Task.Delay(400); shot.SaveScreen(e.Args[shotAt + 1]); }
+                if (e.Args.Contains("--screen", StringComparer.OrdinalIgnoreCase)) { shot.Left = 0; shot.Top = 0; shot.Topmost = true; await Task.Delay(400); shot.SaveScreen(e.Args[shotAt + 1]); }
                 else shot.SaveShot(e.Args[shotAt + 1]);
                 shot.AllowClose = true;
                 Shutdown();
@@ -156,8 +156,8 @@ public partial class App : Application
         store.TrayHintShown = true;
         try { store.Save(SeenStore.DefaultPath); } catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
         _tray?.ShowBalloonTip(8000, Loc.T("Crashlens is still watching", "Crashlens izlemeye devam ediyor"),
-            Loc.T("It stays in the notification area to catch the next crash. To quit, right-click its icon › Quit.",
-                  "Bir sonraki çökmeyi yakalamak için bildirim alanında kalıyor. Kapatmak için simgesine sağ tıkla › Çık."),
+            Loc.T("It stays in the notification area to catch the next crash. To quit, right-click its icon › Quit Crashlens.",
+                  "Bir sonraki çökmeyi yakalamak için bildirim alanında kalıyor. Kapatmak için simgesine sağ tıkla › Crashlens'ten çık."),
             Forms.ToolTipIcon.Info);
     }
 

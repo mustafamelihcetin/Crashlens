@@ -70,7 +70,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _technical = SeenStore.Load(SeenStore.DefaultPath).Technical;
-        ModeLabel.Text = Loc.T("Language", "Anlatım");
+        ModeLabel.Text = Loc.T("Explanations", "Anlatım");
         ModePlain.Content = Loc.T("Simple", "Basit");
         ModeTech.Content = Loc.T("Technical", "Teknik");
         ModePlain.ToolTip = Loc.T("Everyday words.", "Gündelik dil.");
